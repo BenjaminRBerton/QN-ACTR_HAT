@@ -5462,7 +5462,8 @@ return return_string;
                               return_string = String.valueOf(agent().heading_sel_i);
                               break;
                           case "alt_sel":
-                              return_string = String.valueOf(agent().alt_sel_i);
+                              // The selector input reports hundreds of feet; model rules use feet.
+                              return_string = String.valueOf(agent().alt_sel_i * 100);
                               break;
                           case "autopilot_airspeed":
                               return_string = String.valueOf(agent().autopilot_airspeed_i);
@@ -5753,7 +5754,7 @@ return return_string;
 	            case "atc-callsign-budget-expired": {
 	              if (!sim.funs.ProgramUtilitiesFun__Is_String_Double(para_1) ||
 	                  !sim.funs.ProgramUtilitiesFun__Is_String_Double(para_2)) return null;
-              return_string = Double.parseDouble(para_1) + Double.parseDouble(para_2) >= 40.0 ? "t" : "nil";
+	              return_string = Double.parseDouble(para_1) + Double.parseDouble(para_2) >= 65.0 ? "t" : "nil";
 	              break;
 	            }
 	            case "-": {
@@ -10518,6 +10519,7 @@ return return_string;
 	public  void PrintingFun__Print_At_Simulation_End(){
 
 	  sim.funs.ProgramUtilitiesFun__Output_Trace_Txt("\t" + "\t" + "------" + "\t\t" + "Stopped because no events left to process");  //do not print clock() because JMT move clock to a very large number
+	  agent().outputSetBool("simulation_stopped", true);
 	  System.out.println("Simulation stopped because no events left to process.");
 	  
 	  /////////////////////////////////////////////////////////////////

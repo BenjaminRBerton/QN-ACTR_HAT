@@ -2376,6 +2376,7 @@ public class ServerLogics {
               if ( Entity.Entity_Type.equals( "First Goal" )) {
                 if (sim.vars.messageOn) System.out.println ("First Goal set at sim.vars.goalBuffer. (count) is " + sim.funs.ChunkFun__Get_Chunk_Slot_Value(sim.vars.goalBuffer.Goal_Buffer_Chunk, "count"));
                 sim.funs.ProgramUtilitiesFun__Output_Trace_Txt("\t" + GlobalUtilities.round (SimSystem.clock(),3) + "\t" + "GOAL" + "\t\t" + "SET-BUFFER-CHUNK GOAL "+ Entity.Chunk.Chunk_Name +" REQUESTED NIL"); 
+                Agent.getInstance().outputSetBool("simulation_stopped", false);
                 
               }
               else if (Entity.Entity_Type.equals( "Goal Buffer's New Chunk")) {

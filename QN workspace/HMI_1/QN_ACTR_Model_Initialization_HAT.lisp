@@ -711,6 +711,8 @@
 (chunk-type  task ; A task is a step within a procedure (e.g. IGNITION SWITCH OFF)
     task-object
     task-value
+    freezing-risk
+    anti-ice-required
     phase
     stage
     status
@@ -733,6 +735,8 @@
     tars-speech-return-stage
     atc-speech-return-phase
     atc-speech-return-stage
+    atc-attention
+    tars-attention
     atc-callsign-wait-ticks
     atc-callsign-wait-started
     received-vector-heading
@@ -1043,6 +1047,7 @@
 (p detected-master-warning-tone
    =goal>
     isa             task
+    - phase         listening-to-tars
    =aural-location>
     isa             audio-event
     kind            tone
@@ -1199,6 +1204,7 @@
 (p detected-tars-sound
    =goal>
     isa             task
+    - tars-attention defer
     phase           =return_phase
     - phase         listening-to-tars
     - task-object   immediate-action-item
@@ -1220,11 +1226,26 @@
 )
 (spp detected-tars-sound :u 1000)
 
+; During a focused execution round, release TARS audio without encoding it.
+(p defer-tars-sound-during-execution
+   =goal>
+    isa             task
+    tars-attention  defer
+    - phase         listening-to-tars
+   =aural-location>
+    isa             audio-event
+    location        tars
+==>
+   -aural-location>
+)
+(spp defer-tars-sound-during-execution :u 3000)
+
 ; Approval precedes TARS's outbound emergency transmission. Begin the ATC
 ; reply budget after that first transmission, not while TARS is still sending.
 (p detected-first-tars-sound-during-atc-callsign-wait
    =goal>
     isa             task
+    - tars-attention defer
     task-object     atc
     phase           perform-task
     stage           await-atc-callsign
@@ -1254,6 +1275,7 @@
 (p detected-tars-sound-during-atc-callsign-wait
    =goal>
     isa             task
+    - tars-attention defer
     task-object     atc
     phase           perform-task
     stage           await-atc-callsign
@@ -1287,6 +1309,7 @@
 (p detected-tars-sound-during-atc-callsign-encoding
    =goal>
     isa             task
+    - tars-attention defer
     task-object     atc
     phase           perform-task
     stage           encode-sound
@@ -1318,6 +1341,7 @@
 (p detected-first-tars-sound-during-atc-callsign-encoding
    =goal>
     isa             task
+    - tars-attention defer
     task-object     atc
     phase           perform-task
     stage           encode-sound
@@ -1341,6 +1365,133 @@
     stage           encoding
 )
 (spp detected-first-tars-sound-during-atc-callsign-encoding :u 1500)
+
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-24r-decode-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-24r-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   decode
+    stage           waiting
+)
+(spp tars-takeoff-request-24r-decode-atc :u 2000)
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-24r-defer-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-24r-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   defer
+    stage           waiting
+)
+(spp tars-takeoff-request-24r-defer-atc :u 2000)
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-24l-decode-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-24l-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   decode
+    stage           waiting
+)
+(spp tars-takeoff-request-24l-decode-atc :u 2000)
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-24l-defer-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-24l-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   defer
+    stage           waiting
+)
+(spp tars-takeoff-request-24l-defer-atc :u 2000)
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-06r-decode-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-06r-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   decode
+    stage           waiting
+)
+(spp tars-takeoff-request-06r-decode-atc :u 2000)
+; TARS's request makes ATC monitoring an optional pilot choice.
+(p tars-takeoff-request-06r-defer-atc
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-will-now-request-takeoff-clearance-to-montreal-tower-on-1199-runway-06r-for-straight-out-departure
+==>
+   -aural>
+   -aural-location>
+   +temporal>
+    isa             time
+    ticks           0
+   =goal>
+    atc-attention   defer
+    stage           waiting
+)
+(spp tars-takeoff-request-06r-defer-atc :u 2000)
 
 (p tars-sound-encoded
    =goal>
@@ -1639,6 +1790,247 @@
             tars-speech-return-stage nil
 )
 (spp tars-v1-encoded-sound :u 2000)
+
+(p tars-pitot-heat-is-off-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     pitot-heat-is-off
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-pitot-heat-is-off-encoded-sound :u 2000)
+
+(p tars-pax-safety-switch-if-off-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     pax-safety-switch-if-off
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-pax-safety-switch-if-off-encoded-sound :u 2000)
+
+(p tars-cessna-charlie-papa-oscar-lima-yankee-cleared-for-takeoff-will-maintain-runway-heading-climb-to-five-thousand-feet-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     cessna-charlie-papa-oscar-lima-yankee-cleared-for-takeoff-will-maintain-runway-heading-climb-to-five-thousand-feet
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-cessna-charlie-papa-oscar-lima-yankee-cleared-for-takeoff-will-maintain-runway-heading-climb-to-five-thousand-feet-encoded-sound :u 2000)
+
+(p tars-cessna-papa-oscar-lima-yankee-cleared-runway-24r-to-land-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     cessna-papa-oscar-lima-yankee-cleared-runway-24r-to-land
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-cessna-papa-oscar-lima-yankee-cleared-runway-24r-to-land-encoded-sound :u 2000)
+
+(p tars-cessna-papa-oscar-lima-yankee-cleared-runway-24l-to-land-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     cessna-papa-oscar-lima-yankee-cleared-runway-24l-to-land
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-cessna-papa-oscar-lima-yankee-cleared-runway-24l-to-land-encoded-sound :u 2000)
+
+(p tars-cessna-papa-oscar-lima-yankee-cleared-runway-06l-to-land-encoded-sound
+    =goal>
+     isa                         task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     cessna-papa-oscar-lima-yankee-cleared-runway-06l-to-land
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-cessna-papa-oscar-lima-yankee-cleared-runway-06l-to-land-encoded-sound :u 2000)
+
+(p tars-will-engage-autopilot-on-your-approval-sound-encoded
+    =goal>
+    isa                     task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     will-engage-autopilot-on-your-approval
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-will-engage-autopilot-on-your-approval-sound-encoded :u 2000)
+
+(p tars-engaging-autopilot-sound-encoded
+    =goal>
+    isa                     task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     engaging-autopilot
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-engaging-autopilot-sound-encoded :u 2000)
+
+(p tars-autopilot-engaged-sound-encoded
+    =goal>
+    isa                     task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     autopilot-engaged
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                    =return_phase
+                stage                    =return_stage
+                tars-speech-return-phase nil
+                tars-speech-return-stage nil
+)
+(spp tars-will-engage-autopilot-on-your-approval-sound-encoded :u 2000)
+
+(p tars-check-if-both-engine-fire-lights-illuminate-sound-encoded
+    =goal>
+    isa                     task
+     phase                       listening-to-tars
+     stage                       encoding
+     tars-speech-return-phase    =return_phase
+     tars-speech-return-stage    =return_stage
+    =aural>
+     isa                         sound
+     location                    tars
+     content                     check-if-both-engine-fire-lights-illuminate
+    ?imaginal>
+         state                    free
+==>
+            +temporal>
+                isa                      clear
+            =goal>
+                phase                   =return_phase
+                stage                   =return_stage
+                tars-speech-return-phase    nil
+                tars-speech-return-stage    nil
+)
+(spp tars-check-if-both-engine-fire-lights-illuminate-sound-encoded :u 2000)
+
 
 (p tars-rotate-encoded-sound
    =goal>
@@ -1962,6 +2354,28 @@
 )
 (spp tars-listening-discard-internal-speech :u 2000)
 
+; An unattended TARS event may have left the audicon before it is attended.
+; The aural module then reports an error rather than placing a sound in its buffer.
+(p tars-audio-encoding-failed-resume-task
+   =goal>
+    isa                      task
+    phase                    listening-to-tars
+    stage                    encoding
+    tars-speech-return-phase =return_phase
+    tars-speech-return-stage =return_stage
+   ?aural>
+    state                    error
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    phase                    =return_phase
+    stage                    =return_stage
+    tars-speech-return-phase nil
+    tars-speech-return-stage nil
+)
+(spp tars-audio-encoding-failed-resume-task :u 2000)
+
 ; Each new TARS word restarts the silence interval. Keep the interrupted
 ; procedure paused until no further TARS speech arrives.
 (p detected-next-tars-word
@@ -2116,7 +2530,7 @@
 )
 (spp tars-speech-ended-recover-atc-callsign-audio :u 3000)
 
-; The 40-tick timer has already been exhausted. TARS may still speak while
+; The 65-tick timer has already been exhausted. TARS may still speak while
 ; ATC is pending; return to the callsign wait without starting another timer.
 (p tars-speech-ended-resume-exhausted-atc-callsign-wait
    =goal>
@@ -2126,7 +2540,7 @@
     status          atc-awaiting-callsign
     tars-speech-return-phase perform-task
     tars-speech-return-stage await-atc-callsign
-    atc-callsign-wait-ticks 40
+    atc-callsign-wait-ticks 65
    =temporal>
     isa             time
     ticks           16
@@ -2291,6 +2705,7 @@
 (p detected-atc-sound-during-engine-anti-ice
    =goal>
     isa                       task
+    - atc-attention           defer
     task-object               engine-anti-ice-switches
     phase                     =return_phase
     -phase                    listening-to-tars
@@ -2314,9 +2729,12 @@
 (p detected-sound
    =goal>
     isa             task
+    - atc-attention defer
+    phase           =return_phase
     - phase         listening-to-tars
     - status        atc-awaiting-callsign
     - task-object   immediate-action-item
+    stage           =return_stage
    ?goal-2>
     buffer          empty
    =aural-location>
@@ -2334,14 +2752,38 @@
      event          =event
    =goal>
     stage           encode-sound
+    atc-speech-return-phase =return_phase
+    atc-speech-return-stage =return_stage
 )
 (spp detected-sound :u 1) ; is a salient production
+
+; A queued ATC audio event can expire before the aural request reaches it.
+; Resume the interrupted task if the audicon is no longer available.
+(p atc-sound-encoding-failed-resume-task
+   =goal>
+    isa                     task
+    stage                   encode-sound
+    atc-speech-return-phase =return_phase
+    atc-speech-return-stage =return_stage
+   ?aural>
+    state                   error
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    phase                   =return_phase
+    stage                   =return_stage
+    atc-speech-return-phase nil
+    atc-speech-return-stage nil
+)
+(spp atc-sound-encoding-failed-resume-task :u 2000)
 
 ; ATC words can take longer to encode than the remaining silence-timer
 ; interval. Stop that timer when the word is detected, not after encoding.
 (p detected-atc-sound-during-emergency-readback
    =goal>
     isa             task
+    - atc-attention defer
     task-object     atc
     phase           perform-task
     status          atc-listening-clearance
@@ -2370,6 +2812,7 @@
 (p detected-atc-sound-during-takeoff-clearance
    =goal>
     isa             task
+    - atc-attention defer
     task-object     takeoff-clearance
     task-value      confirm
     phase           perform-task
@@ -2393,6 +2836,20 @@
     stage           encode-sound
 )
 (spp detected-atc-sound-during-takeoff-clearance :u 1000)
+
+; Clear the queued event without paying the ATC encoding cost when TARS owns
+; the exchange. Keep the current task phase and stage unchanged.
+(p defer-atc-sound-to-tars
+   =goal>
+    isa             task
+    atc-attention   defer
+   =aural-location>
+    isa             audio-event
+    location        atc
+==>
+   -aural-location>
+)
+(spp defer-atc-sound-to-tars :u 2000)
 
 ; encode sound and location of sound into imaginal buffer
 (p sound-from-self-resume-task
@@ -3030,7 +3487,7 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-actuate-trim-rudder
-    preparation-duration 1.000
+    preparation-duration 0.500
     initiation-duration  0.100
     execution-duration   0.100
     finish-duration      0.100
@@ -3065,7 +3522,7 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-actuate-trim-rudder
-    preparation-duration 1.000
+    preparation-duration 0.500
     initiation-duration  0.100
     execution-duration   0.100
     finish-duration      0.100
@@ -4792,6 +5249,7 @@
     =goal>
     phase           attend-aoi
     stage           1
+    tars-attention  nil
 )
 
 ; Re-reading the same unfinished anti-ice task after an interruption must
@@ -4845,6 +5303,32 @@
     status          nil
 )
 (spp resume-unfinished-task-from-interface :u 1000)
+
+; Choose once when a task reaches the stage-6 dispatch point. Equal utilities
+; give attention and execution focus the same selection opportunity.
+(p x-6-choose-to-attend-tars
+   =goal>
+    isa             task
+    phase           reading-tars-interface
+    stage           6
+    tars-attention  nil
+==>
+   =goal>
+    tars-attention  attend
+)
+(spp x-6-choose-to-attend-tars :u 2000)
+
+(p x-6-choose-to-defer-tars
+   =goal>
+    isa             task
+    phase           reading-tars-interface
+    stage           6
+    tars-attention  nil
+==>
+   =goal>
+    tars-attention  defer
+)
+(spp x-6-choose-to-defer-tars :u 2000)
 
 ;; ELSE IF NOT TASK WAITING AND THE TASK REPRESENTATION FORMED IS DIFFERENT FROM GOAL
 ;; THEN PROCEED TO NEXT STEPS TO READ TASK ALLOCATION INFORMATION
@@ -5052,7 +5536,6 @@
      situation-return-phase perform-task
      situation-return-stage 1
 )
-(spp t-i-x-7-no-crosscheck :u 1000) ;;FOR TESTING PURPOSES ONLY
 
 (p t-i-tars-n-a-allocation-go-to-perform-task
     =goal>
@@ -5572,6 +6055,25 @@
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;; SWITCH ALLOCATION FOR READBACK ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+; TARS owns the clearance exchange on the defer branch, so the pilot does
+; not start the ATC listening timer for this checklist item.
+(p takeoff-clearance-deferred-to-tars
+    =goal>
+    isa             task
+    task-object     takeoff-clearance
+    task-value      confirm
+    phase           perform-task
+    stage           1
+    atc-attention   defer
+    -human-role     performer
+    autonomy-role   performer
+==>
+    =goal>
+    phase           check-task-on-tars
+    stage           1
+)
+(spp takeoff-clearance-deferred-to-tars :u 2000)
+
 (p t-i-allocation-to-takeoff-clearance-listen-with-tars
     =goal>
     isa             task
@@ -6463,6 +6965,8 @@
      stage              1
      task-object	    engine-anti-ice-switches
      task-value         as-required
+     - tars-input       engine-anti-ice-is-on
+     - tars-input       last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-engine-anti-ice--->-on
     ?imaginal>
     state               free
 ==>
@@ -6549,6 +7053,7 @@
     =goal>
     phase               perform-task
     stage               3
+    anti-ice-required   t
 )
 
 (p temperature-is-above-5-degrees-no-action
@@ -6686,14 +7191,48 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    1.0
-    finish-duration		    1.0
+    execution-duration	    0.0
+    finish-duration		    0.0
     para-1			        l_engine_anti_ice
     para-2			        true
     para-3
     para-4
     ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
     =goal>
+    freezing-risk          t
+    stage                   right-1
+)
+
+(p left-engine-anti-ice-take-action-from-atis		;ENGINE ANTI-ICE is OFF
+   =goal>
+    isa		            task
+    phase		        perform-task
+    stage		        action-left
+    status              left
+    task-object	        engine-anti-ice-switches
+    task-value          as-required
+    anti-ice-required   t
+   =imaginal>
+    isa		            aircraft-component
+    component-name		left-engine-anti-ice-switch
+    - component-status  true			; true means ENGINE ANTI-ICE is ON
+   ?manual>
+    state		        free
+==>
+   +manual>
+    isa 			        customized-manual-action		; representing hand reach to ignition switch (time duration should be estimated based on human pilot video recordings)
+    name			        agent-set-bool
+    preparation-duration	0.050
+    initiation-duration	    0.050
+    execution-duration	    0.0
+    finish-duration		    0.0
+    para-1			        l_engine_anti_ice
+    para-2			        true
+    para-3
+    para-4
+    ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
+    =goal>
+    freezing-risk          t
     stage                   right-1
 )
 
@@ -6710,6 +7249,7 @@
      component-status      true			; true means ENGINE ANTI-ICE is ON
 ==>
     =goal>
+    freezing-risk          t
      stage              right-1
 )
 
@@ -6721,6 +7261,7 @@
      status             left
      task-object	    engine-anti-ice-switches
      task-value         as-required
+     - anti-ice-required t
      - tars-input         last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-engine-anti-ice--->-on
 ==>
     =goal>
@@ -6789,17 +7330,49 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    1.0
-    finish-duration		    1.0
+    execution-duration	    0.0
+    finish-duration		    0.0
     para-1			        r_engine_anti_ice
     para-2			        true
     para-3
     para-4
     ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
     =goal>
-    phase		            check-task-on-tars
-    stage                   1
-    task-value              as-required ;need to set it back otherwise it will read tars interface as a new task
+    freezing-risk          t
+    stage                   windshield-left-1
+)
+
+(p engine-right-anti-ice-take-action-from-atis		;RIGHT ENGINE ANTI-ICE is OFF
+   =goal>
+    isa		                task
+    phase		            perform-task
+    stage		            action-right
+    status                  right
+    task-object	            engine-anti-ice-switches
+    task-value              as-required
+    anti-ice-required   t
+   =imaginal>
+    isa		                aircraft-component
+    component-name		    right-engine-anti-ice-switch
+    - component-status      true			; true means ENGINE ANTI-ICE is ON
+   ?manual>
+    state		            free
+==>
+   +manual>
+    isa 			        customized-manual-action		; representing hand reach to ignition switch (time duration should be estimated based on human pilot video recordings)
+    name			        agent-set-bool
+    preparation-duration	0.050
+    initiation-duration	    0.050
+    execution-duration	    0.0
+    finish-duration		    0.0
+    para-1			        r_engine_anti_ice
+    para-2			        true
+    para-3
+    para-4
+    ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
+    =goal>
+    freezing-risk          t
+    stage                   windshield-left-1
 )
 
 (p right-engine-anti-ice-is-already-on
@@ -6815,9 +7388,8 @@
      component-status   true			; true means ENGINE ANTI-ICE is ON
 ==>
     =goal>
-     phase		        check-task-on-tars
-    stage       1
-     task-value         as-required ;need to set it back otherwise it will read tars interface as a new task
+    freezing-risk          t
+     stage                 windshield-left-1
 )
 
 (p no-action-recommendation-right-engine-anti-ice
@@ -6828,12 +7400,210 @@
      status             right
      task-object	    engine-anti-ice-switches
      task-value         as-required
+     - anti-ice-required t
      - tars-input         last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-engine-anti-ice--->-on
 ==>
     =goal>
     task-value         as-required ;need to set it back otherwise it will read tars interface as a new task
     phase		       check-task-on-tars
     stage       1
+)
+
+; When engine anti-ice is required, include both windshield switches in the
+; same task. Read their actual states so later windshield tasks can find them on.
+(p engine-anti-ice-attend-left-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-left-1
+    task-object     engine-anti-ice-switches
+    freezing-risk   t
+   ?visual>
+    state           free
+   ?manual>
+    state           free
+==>
+   +visual-location>
+    isa             visual-location
+    screen-x        1390
+    screen-y        1260
+   =goal>
+    stage           windshield-left-encode
+)
+
+(p engine-anti-ice-read-left-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-left-encode
+    task-object     engine-anti-ice-switches
+   =visual-location>
+   ?visual>
+    state           free
+==>
+   +visual>
+    isa             move-attention
+    screen-pos      =visual-location
+   =goal>
+    stage           windshield-left-status
+)
+
+(p engine-anti-ice-form-left-windshield-status
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-left-status
+    task-object     engine-anti-ice-switches
+   ?imaginal>
+    state           free
+!bind! =value (read_input l_windsh_ai)
+==>
+   +imaginal>
+    isa             aircraft-component
+    component-name  left-windshield-anti-ice-switch
+    component-status =value
+   =goal>
+    stage           windshield-left-action
+)
+
+(p engine-anti-ice-switch-on-left-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-left-action
+    task-object     engine-anti-ice-switches
+   =imaginal>
+    isa             aircraft-component
+    component-name  left-windshield-anti-ice-switch
+    - component-status true
+   ?manual>
+    state           free
+==>
+   +manual>
+    isa             customized-manual-action
+    name            agent-set-bool
+    preparation-duration 1.000
+    initiation-duration 0.050
+    execution-duration 0.0
+    finish-duration 0.0
+    para-1          l_windshield_anti_ice
+    para-2          true
+   =goal>
+    stage           windshield-right-1
+)
+
+(p engine-anti-ice-left-windshield-already-on
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-left-action
+    task-object     engine-anti-ice-switches
+   =imaginal>
+    isa             aircraft-component
+    component-name  left-windshield-anti-ice-switch
+    component-status true
+==>
+   =goal>
+    stage           windshield-right-1
+)
+
+(p engine-anti-ice-attend-right-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-right-1
+    task-object     engine-anti-ice-switches
+   ?visual>
+    state           free
+   ?manual>
+    state           free
+==>
+   +visual-location>
+    isa             visual-location
+    screen-x        1430
+    screen-y        1260
+   =goal>
+    stage           windshield-right-encode
+)
+
+(p engine-anti-ice-read-right-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-right-encode
+    task-object     engine-anti-ice-switches
+   =visual-location>
+   ?visual>
+    state           free
+==>
+   +visual>
+    isa             move-attention
+    screen-pos      =visual-location
+   =goal>
+    stage           windshield-right-status
+)
+
+(p engine-anti-ice-form-right-windshield-status
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-right-status
+    task-object     engine-anti-ice-switches
+   ?imaginal>
+    state           free
+!bind! =value (read_input r_windsh_ai)
+==>
+   +imaginal>
+    isa             aircraft-component
+    component-name  right-windshield-anti-ice-switch
+    component-status =value
+   =goal>
+    stage           windshield-right-action
+)
+
+(p engine-anti-ice-switch-on-right-windshield
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-right-action
+    task-object     engine-anti-ice-switches
+   =imaginal>
+    isa             aircraft-component
+    component-name  right-windshield-anti-ice-switch
+    - component-status true
+   ?manual>
+    state           free
+==>
+   +manual>
+    isa             customized-manual-action
+    name            agent-set-bool
+    preparation-duration 1.000
+    initiation-duration 0.050
+    execution-duration 0.0
+    finish-duration 0.0
+    para-1          r_windshield_anti_ice
+    para-2          true
+   =goal>
+    phase           check-task-on-tars
+    stage           1
+    task-value      as-required
+)
+
+(p engine-anti-ice-right-windshield-already-on
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           windshield-right-action
+    task-object     engine-anti-ice-switches
+   =imaginal>
+    isa             aircraft-component
+    component-name  right-windshield-anti-ice-switch
+    component-status true
+==>
+   =goal>
+    phase           check-task-on-tars
+    stage           1
+    task-value      as-required
 )
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; END ENGINE ANTI-ICE Switches - AS REQUIRED task ;;;;;;;;;
@@ -6871,7 +7641,7 @@
     state               free
 ==>
     =goal>
-    phase               retrieve-atis
+    phase               retrieve-engine-anti-ice-risk
     stage               1
 )
 (spp t-i-windshield-anti-ice-no-tars-recommendation :u 1000); higher than default of value-pair not found
@@ -6888,10 +7658,78 @@
     state               free
 ==>
     =goal>
-    phase               retrieve-atis
+    phase               retrieve-engine-anti-ice-risk
     stage               1
 )
 (spp windshield-anti-ice-n-a-tars-input :u 1000); higher than default of value-pair not found
+
+(p retrieve-engine-anti-ice-risk-for-windshield
+    =goal>
+    isa                 task
+    phase               retrieve-engine-anti-ice-risk
+    stage               1
+    task-object         windshield-anti-ice-switches
+    task-value          as-required
+    ?retrieval>
+    state               free
+==>
+    +retrieval>
+    isa                 task
+    task-object         engine-anti-ice-switches
+    task-value          as-required
+    status              checked
+    =goal>
+    stage               2
+)
+
+(p retrieved-engine-anti-ice-freezing-risk
+    =goal>
+    isa                 task
+    phase               retrieve-engine-anti-ice-risk
+    stage               2
+    task-object         windshield-anti-ice-switches
+    =retrieval>
+    isa                 task
+    task-object         engine-anti-ice-switches
+    task-value          as-required
+    freezing-risk       t
+==>
+    =goal>
+    phase               perform-task
+    stage               3
+    freezing-risk       t
+)
+
+(p retrieved-engine-anti-ice-without-freezing-risk
+    =goal>
+    isa                 task
+    phase               retrieve-engine-anti-ice-risk
+    stage               2
+    task-object         windshield-anti-ice-switches
+    =retrieval>
+    isa                 task
+    task-object         engine-anti-ice-switches
+    task-value          as-required
+    freezing-risk       nil
+==>
+    =goal>
+    phase               retrieve-atis
+    stage               1
+)
+
+(p engine-anti-ice-risk-retrieval-failed
+    =goal>
+    isa                 task
+    phase               retrieve-engine-anti-ice-risk
+    stage               2
+    task-object         windshield-anti-ice-switches
+    ?retrieval>
+    state               error
+==>
+    =goal>
+    phase               retrieve-atis
+    stage               1
+)
 
 (p windshield-anti-ice-could-not-retrieve-atis
     =goal>
@@ -6972,6 +7810,8 @@
      stage              1
      task-object	    windshield-anti-ice-switches
      task-value         as-required
+     - tars-input       nil
+     - tars-input       n-a
      - tars-input         last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-windshield-anti-ice--->-on
     ?imaginal>
     state               free
@@ -7064,8 +7904,41 @@
     name			agent-set-bool
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	1.0
-    finish-duration		1.0
+    execution-duration	0.0
+    finish-duration		0.0
+    para-1			l_windshield_anti_ice
+    para-2			true
+    para-3
+    para-4
+    ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
+    =goal>
+    stage          right-1
+)
+
+(p left-windshield-anti-ice-take-action-for-freezing-risk		;WINDSHIELD ANTI-ICE is OFF
+   =goal>
+    isa		    task
+    phase		perform-task
+    stage		action-left
+    status      left
+    task-object	    windshield-anti-ice-switches
+    task-value      as-required
+    freezing-risk       t
+    - tars-input       last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-windshield-anti-ice--->-on
+   =imaginal>
+    isa		    aircraft-component
+    component-name		left-windshield-anti-ice-switch
+    - component-status				    true			; true means WINDSHIELD ANTI-ICE is ON
+   ?manual>
+    state		free
+==>
+   +manual>
+    isa 			customized-manual-action		; representing hand reach to ignition switch (time duration should be estimated based on human pilot video recordings)
+    name			agent-set-bool
+    preparation-duration	0.050
+    initiation-duration	0.050
+    execution-duration	0.0
+    finish-duration		0.0
     para-1			l_windshield_anti_ice
     para-2			true
     para-3
@@ -7099,6 +7972,7 @@
      status             left
      task-object	    windshield-anti-ice-switches
      task-value         as-required
+     - freezing-risk    t
      - tars-input         last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-windshield-anti-ice--->-on
 ==>
     =goal>
@@ -7167,8 +8041,43 @@
     name			    agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    1.0
-    finish-duration		    1.0
+    execution-duration	    0.0
+    finish-duration		    0.0
+    para-1			    r_windshield_anti_ice
+    para-2			    true
+    para-3
+    para-4
+    ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
+    =goal>
+    phase		check-task-on-tars
+    stage       1
+    task-value          as-required ;need to set it back otherwise it will read tars interface as a new task
+)
+
+(p right-windshield-anti-ice-take-action-for-freezing-risk		;RIGHT WINDSHIELD ANTI-ICE is OFF
+   =goal>
+    isa		            task
+    phase		        perform-task
+    stage		        action-right
+    status              right
+    task-object	        windshield-anti-ice-switches
+    task-value          as-required
+    freezing-risk       t
+    - tars-input       last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-windshield-anti-ice--->-on
+   =imaginal>
+    isa		            aircraft-component
+    component-name		right-windshield-anti-ice-switch
+    - component-status  true			; true means WINDSHIELD ANTI-ICE is ON
+   ?manual>
+    state		        free
+==>
+   +manual>
+    isa 			    customized-manual-action		; representing hand reach to ignition switch (time duration should be estimated based on human pilot video recordings)
+    name			    agent-set-bool
+    preparation-duration	0.050
+    initiation-duration	    0.050
+    execution-duration	    0.0
+    finish-duration		    0.0
     para-1			    r_windshield_anti_ice
     para-2			    true
     para-3
@@ -7206,6 +8115,7 @@
      status             right
      task-object	    windshield-anti-ice-switches
      task-value         as-required
+     - freezing-risk    t
     - tars-input         last-metar-temperature-05-degrees-celsius---if-visible-moisture-present-i-suggest:-windshield-anti-ice--->-on
 ==>
     =goal>
@@ -7233,8 +8143,7 @@
     state               free
 ==>
     =goal>
-     phase		check-task-on-tars
-    stage       1
+     stage              pax-shortcut-landing-attend
 )
 (spp t-i-pax-safety-tars-input-is-on-and-trusted :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-pax-safety-tars-input-is-on-and-trusted :u 1000); higher than default of value-pair not found
@@ -7296,9 +8205,30 @@
      tars-input         n-a
 ==>
     =goal>
+    tars-input          nil
     stage               2
 )
 (spp n-a-tars-input-on-pax-safety :u 1000); higher than default of value-pair not found
+
+; A TARS message about another task gives no pax-safety status. Inspect the
+; switch directly and use the same no-input action path as a missing message.
+(p unrelated-tars-input-on-pax-safety
+    =goal>
+     isa                 task
+     phase               perform-task
+     stage               1
+     task-object         pax-safety-switch
+     task-value          pax-safety
+     - tars-input        nil
+     - tars-input        n-a
+     - tars-input        pax-safety-switch-is-on
+     - tars-input        pax-safety-switch-is-off
+==>
+    =goal>
+     tars-input          nil
+     stage               2
+)
+(spp unrelated-tars-input-on-pax-safety :u 1000)
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;; LOOK AT THE PAX SAFETY SWITCH CURRENT STATUS ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -7377,8 +8307,7 @@
 ==>
     =imaginal>
     =goal>
-     phase               check-task-on-tars
-    stage       1
+     stage               pax-shortcut-landing-attend
 )
 (spp t-i-pax-safety-status-on-correspond-to-tars-input :reward -1) ;it took unnecessary time to check TARS input
 
@@ -7462,16 +8391,15 @@
     name			agent-set-int
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	1.0
-    finish-duration		1.0
+    execution-duration	0.0
+    finish-duration		0.0
     para-1			pax_safety
     para-2			2
     para-3
     para-4
     ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
     =goal>
-    phase		check-task-on-tars
-    stage       1
+    stage       pax-shortcut-landing-attend
 )
 
 (p pax-safety-is-already-on
@@ -7486,8 +8414,205 @@
      component-status      2			; true means PAX SAFETY is ON
 ==>
     =goal>
-     phase		check-task-on-tars
-    stage       1
+     stage       pax-shortcut-landing-attend
+)
+
+; Continue the pax-safety execution round through landing and anti-collision
+; lights. The task-object and task-value stay pax-safety-switch/pax-safety.
+(p pax-shortcut-attend-landing-lights
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-landing-attend
+    task-object     pax-safety-switch
+   ?manual>
+    state           free
+   ?visual>
+    state           free
+==>
+   +visual-location>
+    isa             visual-location
+    screen-x        1780
+    screen-y        1170
+   =goal>
+    stage           pax-shortcut-landing-encode
+)
+
+(p pax-shortcut-encode-landing-lights
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-landing-encode
+    task-object     pax-safety-switch
+   =visual-location>
+   ?visual>
+    state           free
+==>
+   +visual>
+    isa             move-attention
+    screen-pos      =visual-location
+   =goal>
+    stage           pax-shortcut-landing-status
+)
+
+(p pax-shortcut-form-landing-lights-status
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-landing-status
+    task-object     pax-safety-switch
+   ?imaginal>
+    state           free
+!bind! =value (read_input landing_lights)
+==>
+   +imaginal>
+    isa             aircraft-component
+    component-name  landing-lights-switch
+    component-status =value
+   =goal>
+    stage           pax-shortcut-landing-action
+)
+
+(p pax-shortcut-switch-on-landing-lights
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-landing-action
+    task-object     pax-safety-switch
+   =imaginal>
+    isa             aircraft-component
+    component-name  landing-lights-switch
+    - component-status 2
+   ?manual>
+    state           free
+==>
+   +manual>
+    isa             customized-manual-action
+    name            agent-set-int
+    preparation-duration 0.050
+    initiation-duration 0.050
+    execution-duration 1.0
+    finish-duration 1.0
+    para-1          landing_lights
+    para-2          2
+    para-3          nil
+    para-4          nil
+   =goal>
+    stage           pax-shortcut-anti-coll-attend
+)
+
+(p pax-shortcut-landing-lights-already-on
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-landing-action
+    task-object     pax-safety-switch
+   =imaginal>
+    isa             aircraft-component
+    component-name  landing-lights-switch
+    component-status 2
+==>
+   =goal>
+    stage           pax-shortcut-anti-coll-attend
+)
+
+(p pax-shortcut-attend-anti-coll-light
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-anti-coll-attend
+    task-object     pax-safety-switch
+   ?manual>
+    state           free
+   ?visual>
+    state           free
+==>
+   +visual-location>
+    isa             visual-location
+    screen-x        1870
+    screen-y        1170
+   =goal>
+    stage           pax-shortcut-anti-coll-encode
+)
+
+(p pax-shortcut-encode-anti-coll-light
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-anti-coll-encode
+    task-object     pax-safety-switch
+   =visual-location>
+   ?visual>
+    state           free
+==>
+   +visual>
+    isa             move-attention
+    screen-pos      =visual-location
+   =goal>
+    stage           pax-shortcut-anti-coll-status
+)
+
+(p pax-shortcut-form-anti-coll-light-status
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-anti-coll-status
+    task-object     pax-safety-switch
+   ?imaginal>
+    state           free
+!bind! =value (read_input anti_coll_lights)
+==>
+   +imaginal>
+    isa             aircraft-component
+    component-name  anti-coll-light-switch
+    component-status =value
+   =goal>
+    stage           pax-shortcut-anti-coll-action
+)
+
+(p pax-shortcut-switch-on-anti-coll-light
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-anti-coll-action
+    task-object     pax-safety-switch
+   =imaginal>
+    isa             aircraft-component
+    component-name  anti-coll-light-switch
+    - component-status true
+   ?manual>
+    state           free
+==>
+   +manual>
+    isa             customized-manual-action
+    name            agent-set-bool
+    preparation-duration 0.050
+    initiation-duration 0.050
+    execution-duration 1.0
+    finish-duration 1.0
+    para-1          anti_coll_lights
+    para-2          true
+    para-3          nil
+    para-4          nil
+   =goal>
+    phase           check-task-on-tars
+    stage           1
+)
+
+(p pax-shortcut-anti-coll-light-already-on
+   =goal>
+    isa             task
+    phase           perform-task
+    stage           pax-shortcut-anti-coll-action
+    task-object     pax-safety-switch
+   =imaginal>
+    isa             aircraft-component
+    component-name  anti-coll-light-switch
+    component-status true
+==>
+   =goal>
+    phase           check-task-on-tars
+    stage           1
 )
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; END PAX SAFETY Switch - PAX SAFETY task ;;;;;;;;;;;;;;;;;;;
@@ -7562,6 +8687,21 @@
      stage		        3
 )
 
+(p t-i-tars-recommend-landing-lights-on-alternate
+    =goal>
+     isa		        task
+     phase		        perform-task
+     stage              2
+     task-object	    landing-light-switch
+     task-value         on-an-active-runway-to-enhance-visibility:-i-suggest-landing-lights--->-on
+    ?imaginal>
+    state               free
+==>
+    =goal>
+        stage		        3
+)
+(spp t-i-tars-recommend-landing-lights-on-alternate :u 500);
+
 (p t-i-tars-do-not-recommend-landing-lights-on
     =goal>
      isa		        task
@@ -7635,8 +8775,8 @@
     name			agent-set-int
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	1.0
-    finish-duration		1.0
+    execution-duration	0.0
+    finish-duration		0.0
     para-1			landing_lights
     para-2			2
     para-3
@@ -7900,8 +9040,8 @@
     name			agent-set-bool
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	1.0
-    finish-duration		1.0
+    execution-duration	0.0
+    finish-duration		0.0
     para-1			anti_coll_lights
     para-2			true
     para-3
@@ -9365,7 +10505,7 @@
     stage       3
 )
 
-(p e1-higher-than-90-%
+(p e1-higher-than-80-%
     =goal>
     isa         task
     phase       perform-task
@@ -9374,14 +10514,14 @@
     stage       3
     =imaginal>
     isa         engine-spool
-    >=e1         90
+    >=e1         80
 ==>
     =imaginal>
     =goal>
     stage       4
 )
 
-(p e1-not-higher-than-90-%
+(p e1-not-higher-than-80-%
     =goal>
     isa         task
     phase       perform-task
@@ -9390,14 +10530,14 @@
     stage       3
     =imaginal>
     isa         engine-spool
-    <e1         90
+    <e1         80
 ==>
     =imaginal>
     =goal>
     stage       1
 )
 
-(p e2-higher-than-90-%
+(p e2-higher-than-80-%
     =goal>
     isa         task
     phase       perform-task
@@ -9406,7 +10546,7 @@
     stage       4
     =imaginal>
     isa         engine-spool
-    >=e2         90
+    >=e2         80
 ==>
     =imaginal>
     =goal>
@@ -9417,7 +10557,7 @@
     stage       1
 )
 
-(p e2-not-higher-than-90-%
+(p e2-not-higher-than-80-%
     =goal>
     isa         task
     phase       perform-task
@@ -9426,7 +10566,7 @@
     stage       4
     =imaginal>
     isa         engine-spool
-    <e2         90
+    <e2         80
 ==>
     =imaginal>
     =goal>
@@ -9454,7 +10594,7 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-impulsion
-        preparation-duration    1.000
+        preparation-duration    0.500
         initiation-duration     0.050
         execution-duration      0.050
         finish-duration         0.050
@@ -10118,6 +11258,7 @@
     isa             safe-altitude
     =goal>
     stage           2
+    tars-attention  attend
 )
 (spp climb-to-a-safe-altitude-retrieve-value :u 1000)
 
@@ -10394,6 +11535,7 @@
     isa         task
     task-object landing-gear
     task-value  up
+    phase       perform-task
     stage       1
     ?visual>
     state       free
@@ -10414,6 +11556,7 @@
     isa         task
     task-object landing-gear
     task-value  up
+    phase       perform-task
     stage       form-representation-aircraft-component
 !bind! =value (read_input landing_gear)
 ==>
@@ -10430,6 +11573,7 @@
     isa         task
     task-object landing-gear
     task-value  up
+    phase       perform-task
     stage       2
     =imaginal>
     isa         aircraft-component
@@ -10871,7 +12015,7 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-actuate-trim-rudder
-        preparation-duration    1.000
+        preparation-duration    0.500
         initiation-duration     0.100
         execution-duration      0.100
         finish-duration         0.100
@@ -10906,7 +12050,7 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-actuate-trim-rudder
-        preparation-duration    1.000
+        preparation-duration    0.500
         initiation-duration     0.100
         execution-duration      0.100
         finish-duration         0.100
@@ -12324,7 +13468,7 @@
 )
 (spp start-obstacles-check-clear-attend-outside-window :u 1000)
 
-(p obstacles-check-clear-attend-pfd
+(p obstacles-check-clear-attend-navigation
     =goal>
     isa                 task
     task-object         obstacles
@@ -12332,32 +13476,14 @@
     phase               perform-task
     stage               2
     =imaginal>
-    isa                 outside-world-situation
-    ?imaginal>
-    state               free
-==>
-    =goal>
-    phase                   request-pfd-situation
-    situation-return-phase  perform-task
-    situation-return-stage  3
-)
-
-(p obstacles-check-clear-attend-navigation
-    =goal>
-    isa                 task
-    task-object         obstacles
-    task-value          check-clear
-    phase               perform-task
-    stage               3
-    =imaginal>
-    isa                 aviate-situation
+    isa                outside-world-situation
     ?imaginal>
     state               free
 ==>
     =goal>
     phase                   request-nd-situation
     situation-return-phase  perform-task
-    situation-return-stage  4
+    situation-return-stage  3
 )
 
 (p obstacles-check-clear-check-task-on-tars
@@ -12366,7 +13492,7 @@
     task-object         obstacles
     task-value          check-clear
     phase               perform-task
-    stage               4
+    stage               3
     =imaginal>
     isa                 navigate-situation
 ==>
@@ -12442,8 +13568,8 @@
         name                agent-set-double
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   1.0
-        finish-duration      1.0
+        execution-duration   0.0
+        finish-duration      0.0
         para-1              flaps
         para-2              0
         para-3              nil
@@ -12559,8 +13685,7 @@
 )
 (spp start-atc-contact-mayday :u 1000)
 
-; TARS owns the radio contact after approval. Resume AoI scanning so ATC
-; speech is handled by the normal bottom-up audio path when it arrives.
+; After approving TARS's Mayday call, either monitor ATC or leave it to TARS.
 (p atc-contact-mayday-autonomy-performer-approve
     =goal>
     isa                 task
@@ -12589,10 +13714,45 @@
     phase               attend-aoi
     stage               1
     status              wait-teammate
+    atc-attention       decode
     atc-callsign-wait-ticks 0
     atc-callsign-wait-started nil
 )
 (spp atc-contact-mayday-autonomy-performer-approve :u 1000)
+
+(p atc-contact-mayday-autonomy-performer-approve-defer-atc
+    =goal>
+    isa                 task
+    task-object         atc
+    task-value          contact
+    phase               perform-task
+    stage               1
+    status              nil
+    -human-role         performer
+    autonomy-role       performer
+    ?manual>
+    state               free
+==>
+    +manual>
+        isa                 customized-manual-action
+        name                agent-set-bool
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   0.050
+        finish-duration      0.050
+        para-1              task_approve
+        para-2              true
+        para-3              nil
+        para-4              nil
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    atc-attention       defer
+    atc-callsign-wait-ticks 0
+    atc-callsign-wait-started nil
+)
+(spp atc-contact-mayday-autonomy-performer-approve-defer-atc :u 1000)
 
 ; Shared Mayday/PanPan contact path. The starter selects the communication
 ; type; these stages retain it while constructing the call. Speech and
@@ -13027,6 +14187,7 @@
 (p atc-readback-detect-callsign-audio
     =goal>
     isa                 task
+    - atc-attention     defer
     task-object         atc
     phase               perform-task
     stage               await-atc-callsign
@@ -13108,7 +14269,7 @@
 
 
 
-; Stop the temporal timer at 40 accumulated ticks, but keep listening for
+; Stop the temporal timer at 65 accumulated ticks, but keep listening for
 ; delayed ATC audio. The timer measures a listening interval, not the ATC
 ; reply deadline; abandoning this state discards the scripted ATC clearance.
 (p atc-callsign-wait-timeout
@@ -13128,7 +14289,7 @@
     isa                 clear
     =goal>
     stage               await-atc-callsign
-    atc-callsign-wait-ticks 40
+    atc-callsign-wait-ticks 65
 )
 (spp atc-callsign-wait-timeout :u 1000)
 
@@ -13880,10 +15041,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-double
-    preparation-duration 1.000
-    initiation-duration  1.000
-    execution-duration   1.000
-    finish-duration      1.000
+    preparation-duration 0.500
+    initiation-duration  0.500
+    execution-duration   0.500
+    finish-duration      0.500
     para-1          l_throttle
     para-2          0
     para-3
@@ -13911,10 +15072,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-double
-    preparation-duration 1.000
-    initiation-duration  1.000
-    execution-duration   1.000
-    finish-duration      1.000
+    preparation-duration 0.500
+    initiation-duration  0.500
+    execution-duration   0.500
+    finish-duration      0.500
     para-1          r_throttle
     para-2          0
     para-3
@@ -14126,10 +15287,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-string
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.000
+     initiation-duration    0.000
+     execution-duration     0.500
+     finish-duration        0.500
      para-1                 dummy_manual_action
      para-2                 point-to-engine-gauges
      para-3
@@ -14198,10 +15359,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.000
+     initiation-duration    0.000
+     execution-duration     0.500
+     finish-duration        0.500
      para-1                 =value
      para-2                 0.5
      para-3
@@ -14318,10 +15479,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.000
+     initiation-duration    0.000
+     execution-duration     0.500
+     finish-duration        0.500
      para-1                 l_throttle
      para-2                 0
      para-3
@@ -14349,10 +15510,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.000
+     initiation-duration    0.000
+     execution-duration     0.500
+     finish-duration        0.500
      para-1                 r_throttle
      para-2                 0
      para-3
@@ -14519,10 +15680,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-impulsion
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.000
+     initiation-duration    0.500
+     execution-duration     0.500
+     finish-duration        0.000
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -14547,8 +15708,8 @@
      name                   agent-set-impulsion
      preparation-duration   0.000
      initiation-duration    0.000
-     execution-duration     1.000
-     finish-duration        1.000
+     execution-duration     0.500
+     finish-duration        0.000
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -14746,6 +15907,188 @@
     =goal>
     stage               2-1
 )
+
+; If the failed-side memory is unavailable, inspect both EICAS fire lights.
+; The immediate-action item remains in imaginal throughout this inspection.
+(p imm-act-items-failure-retrieval-attend-left-eicas
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         immediate-action-item
+    task-value          check-done
+    stage               2-1
+    =imaginal>
+    isa                 immediate-action-item
+    altitude            t
+    engine-fire-light   nil
+    ?retrieval>
+    state               error
+    ?visual>
+    state               free
+==>
+    +visual-location>
+    isa                 visual-location
+    screen-x            1570
+    screen-y            540
+    =goal>
+    stage               eicas-left-encode
+)
+
+(p imm-act-items-failure-retrieval-encode-left-eicas
+    =goal>
+    isa                 task
+    stage               eicas-left-encode
+    task-object         immediate-action-item
+    =visual-location>
+    ?visual>
+    state               free
+==>
+    +visual>
+    isa                 move-attention
+    screen-pos          =visual-location
+    =goal>
+    stage               eicas-left-read
+)
+
+(p imm-act-items-failure-retrieval-read-left-eicas
+    =goal>
+    isa                 task
+    stage               eicas-left-read
+    task-object         immediate-action-item
+    =visual>
+    ?visual>
+    state               free
+!bind! =left (read_input l_engine_fire)
+==>
+    =goal>
+    eicas-e1-n1         =left
+    stage               eicas-right-attend
+    +visual-location>
+    isa                 visual-location
+    screen-x            2050
+    screen-y            540
+)
+
+(p imm-act-items-failure-retrieval-encode-right-eicas
+    =goal>
+    isa                 task
+    stage               eicas-right-attend
+    task-object         immediate-action-item
+    =visual-location>
+    ?visual>
+    state               free
+==>
+    +visual>
+    isa                 move-attention
+    screen-pos          =visual-location
+    =goal>
+    stage               eicas-right-read
+)
+
+(p imm-act-items-failure-retrieval-read-right-eicas
+    =goal>
+    isa                 task
+    stage               eicas-right-read
+    task-object         immediate-action-item
+    =visual>
+    ?visual>
+    state               free
+!bind! =right (read_input r_engine_fire)
+==>
+    =goal>
+    eicas-e2-n1         =right
+    stage               eicas-classify-fire
+)
+
+(p imm-act-items-eicas-identifies-left-fire
+    =goal>
+    isa                 task
+    stage               eicas-classify-fire
+    task-object         immediate-action-item
+    eicas-e1-n1         true
+    - eicas-e2-n1       true
+    ?imaginal>
+    state               free
+==>
+    +imaginal>
+    isa                 failure-situation
+    has-failure         t
+    engine-side         left
+    =goal>
+    eicas-failure-side  left
+    stage               eicas-store-fire
+)
+
+(p imm-act-items-eicas-identifies-right-fire
+    =goal>
+    isa                 task
+    stage               eicas-classify-fire
+    task-object         immediate-action-item
+    - eicas-e1-n1       true
+    eicas-e2-n1         true
+    ?imaginal>
+    state               free
+==>
+    +imaginal>
+    isa                 failure-situation
+    has-failure         t
+    engine-side         right
+    =goal>
+    eicas-failure-side  right
+    stage               eicas-store-fire
+)
+
+; The new failure chunk enters declarative memory when imaginal is replaced.
+(p imm-act-items-store-eicas-fire-and-retry
+    =goal>
+    isa                 task
+    stage               eicas-store-fire
+    task-object         immediate-action-item
+    eicas-failure-side  =side
+    =imaginal>
+    isa                 failure-situation
+    engine-side         =side
+    ?imaginal>
+    state               free
+==>
+    +imaginal>
+    isa                 immediate-action-item
+    altitude            t
+    engine-fire-light   nil
+    =goal>
+    stage               eicas-retry-retrieval
+)
+
+(p imm-act-items-retry-eicas-fire-retrieval
+    =goal>
+    isa                 task
+    stage               eicas-retry-retrieval
+    task-object         immediate-action-item
+    eicas-failure-side  =side
+    =imaginal>
+    isa                 immediate-action-item
+    altitude            t
+==>
+    +retrieval>
+    isa                 failure-situation
+    has-failure         t
+    engine-side         =side
+    =goal>
+    stage               2-1
+)
+
+; Neither or both lights indicate an uncertain side. Recheck the task later.
+(p imm-act-items-eicas-fire-side-uncertain
+    =goal>
+    isa                 task
+    stage               eicas-classify-fire
+    task-object         immediate-action-item
+==>
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+(spp imm-act-items-eicas-fire-side-uncertain :u -1000)
 
 (p imm-act-items-retrieve-task-lift-cover-and-push
     =goal>
@@ -15134,10 +16477,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-int
-    preparation-duration 1.000
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   0.050
+    finish-duration      0.050
     para-1          l_fuel_boost
     para-2          1
     para-3          nil
@@ -15164,10 +16507,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-int
-    preparation-duration 1.000
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   0.050
+    finish-duration      0.050
     para-1          r_fuel_boost
     para-2          1
     para-3          nil
@@ -15516,10 +16859,10 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-set-int
-    preparation-duration 1.000
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   0.050
+    finish-duration      0.050
     para-1               =value
     para-2               1
     para-3               nil
@@ -15648,10 +16991,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-impulsion
-     preparation-duration   1.000
-     initiation-duration    1.000
-     execution-duration     1.000
-     finish-duration        1.000
+     preparation-duration   0.050
+     initiation-duration    0.050
+     execution-duration     0.050
+     finish-duration        0.050
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -16999,6 +18342,56 @@
 ;;;;;;;;;;;;;;;;;;;; end of DECLARE PANPAN ;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;; AFTER TAKEOFF PROCEDURE ;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;; Landing-gear-handle - up ;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(p start-landing-gear-handle-up-task
+    =goal>
+    isa                         task
+    task-object                 landing-gear-handle
+    task-value                  up
+    phase                       perform-task
+    stage                       1
+    ?manual>
+    state                       free
+==>
+    +manual>
+    isa                         customized-manual-action
+    name                        agent-set-bool
+    preparation-duration        0.000
+    initiation-duration         0.000
+    execution-duration          0.000
+    finish-duration             0.000
+    para-1                      start
+    para-2                      false
+    para-3                      nil
+    para-4                      nil
+    =goal>
+    phase                       simulation-finished
+    stage                       simulation-finished
+    status                      simulation-finished
+    task-object                 simulation-finished
+    task-value                  simulation-finished
+)
+(spp start-landing-gear-handle-up-task :u 1000)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;; end of Landing-gear-handle - up ;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;; end of AFTER TAKEOFF PROCEDURE ;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+
+
+
+
 
 
 
@@ -17124,6 +18517,7 @@
     stage           4
     task-object     =task-object
     task-value      =task-value
+    freezing-risk   nil
     human-role      =human-role
     autonomy-role   =autonomy-role
     tars-input      =tars-input
@@ -17141,6 +18535,47 @@
     isa             task
     task-object     =task-object
     task-value      =task-value
+    freezing-risk   nil
+    human-role      =human-role
+    autonomy-role   =autonomy-role
+    tars-input      =tars-input
+    crosscheck      =crosscheck
+    status          checked
+    !output! (task-object =task-object)
+    !output! (task-value =task-value)
+    !output! (status checked)
+    !output! (human-role =human-role)
+    !output! (autonomy-role =autonomy-role)
+    !output! (tars-input =tars-input)
+    !output! (crosscheck =crosscheck)
+)
+
+(p t-i-task-was-autochecked-new-task-object-freezing-risk
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           4
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+    human-role      =human-role
+    autonomy-role   =autonomy-role
+    tars-input      =tars-input
+    crosscheck      =crosscheck
+   ?imaginal>
+    state           free
+    =imaginal>
+   - task-object    =task-object
+==>
+    =goal>
+    phase           attend-aoi
+    stage           1
+    status          checked
+    +imaginal>
+    isa             task
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
     human-role      =human-role
     autonomy-role   =autonomy-role
     tars-input      =tars-input
@@ -17162,6 +18597,7 @@
     stage           4
     task-value     =task-value
     task-object    =task-object
+    freezing-risk  nil
     human-role      =human-role
     autonomy-role   =autonomy-role
     tars-input      =tars-input
@@ -17179,6 +18615,7 @@
     isa             task
     task-object     =task-object
     task-value      =task-value
+    freezing-risk   nil
     human-role      =human-role
     autonomy-role   =autonomy-role
     tars-input      =tars-input
@@ -17192,6 +18629,100 @@
     !output! (tars-input =tars-input)
     !output! (crosscheck =crosscheck)
 )
+
+(p t-i-task-was-autochecked-new-task-value-freezing-risk
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           4
+    task-value     =task-value
+    task-object    =task-object
+    freezing-risk  t
+    human-role      =human-role
+    autonomy-role   =autonomy-role
+    tars-input      =tars-input
+    crosscheck      =crosscheck
+   ?imaginal>
+    state           free
+    =imaginal>
+   - task-value     =task-value
+==>
+    =goal>
+    phase           attend-aoi
+    stage           1
+    status          checked
+    +imaginal>
+    isa             task
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+    human-role      =human-role
+    autonomy-role   =autonomy-role
+    tars-input      =tars-input
+    crosscheck      =crosscheck
+    status          checked
+    !output! (task-object =task-object)
+    !output! (task-value =task-value)
+    !output! (status checked)
+    !output! (human-role =human-role)
+    !output! (autonomy-role =autonomy-role)
+    !output! (tars-input =tars-input)
+    !output! (crosscheck =crosscheck)
+)
+
+; A missing optional TARS value cannot bind to a variable in this matcher.
+; Preserve the completed task and risk when the checklist has already moved on.
+(p t-i-task-was-autochecked-new-object-with-freezing-risk
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           4
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+   ?imaginal>
+    state           free
+   =imaginal>
+    - task-object   =task-object
+==>
+    +imaginal>
+    isa             task
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+    status          checked
+    =goal>
+    phase           attend-aoi
+    stage           1
+    status          checked
+)
+(spp t-i-task-was-autochecked-new-object-with-freezing-risk :u 500)
+
+(p t-i-task-was-autochecked-new-value-with-freezing-risk
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           4
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+   ?imaginal>
+    state           free
+   =imaginal>
+    - task-value    =task-value
+==>
+    +imaginal>
+    isa             task
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+    status          checked
+    =goal>
+    phase           attend-aoi
+    stage           1
+    status          checked
+)
+(spp t-i-task-was-autochecked-new-value-with-freezing-risk :u 500)
 
 (p t-i-task-was-not-autochecked-no-change
     =goal>
@@ -17266,6 +18797,7 @@
     stage           7
     task-object     =task-object
     task-value      =task-value
+    freezing-risk   nil
     status          =status
     human-role      =human-role
    ?imaginal>
@@ -17277,11 +18809,45 @@
     isa            task
     task-object    =task-object
     task-value     =task-value
+    freezing-risk  nil
     status         =status
     human-role     =human-role
     =goal>
     phase          attend-aoi
     stage          1
+    tars-attention nil
+    !output! (task-object =task-object)
+    !output! (task-value =task-value)
+    !output! (status =status)
+    !output! (human-role =human-role)
+)
+
+(p form-task-done-freezing-risk
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           7
+    task-object     =task-object
+    task-value      =task-value
+    freezing-risk   t
+    status          =status
+    human-role      =human-role
+   ?imaginal>
+    state           free
+   ?manual>
+    state           free
+==>
+   +imaginal>
+    isa            task
+    task-object    =task-object
+    task-value     =task-value
+    freezing-risk  t
+    status         =status
+    human-role     =human-role
+    =goal>
+    phase          attend-aoi
+    stage          1
+    tars-attention nil
     !output! (task-object =task-object)
     !output! (task-value =task-value)
     !output! (status =status)
