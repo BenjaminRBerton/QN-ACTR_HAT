@@ -6,3 +6,4 @@ help_src/
 jwatFormats/
 jSIM.log.*
 *.log*
+/HAT_TASK_TAGGING_REVIEW.md

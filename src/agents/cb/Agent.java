@@ -31,7 +31,7 @@ public class Agent implements IopListener, ServiceListener {
     private static Agent instance = null;
     private QnactrSimulation simulation = null;
     private Mediator mediator = null;
-    private static final float INTERVAL_BETWEEN_WORDS = 3.00f; // seconds
+    private static final float INTERVAL_BETWEEN_WORDS = 2.00f; // seconds
     private static final double MASTER_WARNING_TONE_HZ = 880.0;
     private static final double MASTER_WARNING_TONE_SECONDS = 0.8;
     private static final float RUNWAY_DETECTION_MAX_AIRSPEED_KTS = 20.0f;

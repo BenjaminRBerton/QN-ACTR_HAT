@@ -30,6 +30,7 @@ public class Utility_Module {
   public Hashtable PG_C_value=new Hashtable();
   public Hashtable reward=new Hashtable();
   public Hashtable U_N_Without_Noise=new Hashtable();
+  public final Set<String> fixedUtilityRules = new HashSet<>();
   public boolean ul;
   public String ut;
   public Hashtable utility=new Hashtable();

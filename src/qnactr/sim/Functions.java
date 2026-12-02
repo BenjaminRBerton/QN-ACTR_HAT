@@ -9776,6 +9776,16 @@ return return_string;
 	        sim.funs.ProgramUtilitiesFun__Hashtable_Add_OR_Set_Value(sim.vars.utilityModule.U_N_Without_Noise, the_rule_name, The_Value);
 	        break;
 	      }
+	      case ":fixed-utility":{
+	        if ("t".equals(The_Value)) {
+	          sim.vars.utilityModule.fixedUtilityRules.add(the_rule_name);
+	        } else if ("nil".equals(The_Value)) {
+	          sim.vars.utilityModule.fixedUtilityRules.remove(the_rule_name);
+	        } else {
+	          System.out.println("Warning: spp :fixed-utility expects t or nil");
+	        }
+	        break;
+	      }
 	      
 	      default:{
 	        System.out.println("ParametersFun__UtilityModule_Spp has undefined case: " + The_Key);
@@ -24734,6 +24744,10 @@ If the string is invalid or there is no current model then a warning is printed 
 	        String rule_name = (String)enum_rule_name.nextElement();
 	        double rule_time = (double)enum_rule_time.nextElement();
 	        
+	        // Keep the base utility for fixed choices. Selection still draws utility noise.
+	        if (sim.vars.utilityModule.fixedUtilityRules.contains(rule_name)) {
+	          continue;
+	        }
 	        double u_n_minus_1 = Double.parseDouble ((String) sim.vars.utilityModule.U_N_Without_Noise.get( rule_name ));
 	        double r_n = reward_double - (GlobalUtilities.round(SimSystem.clock(),3) - rule_time ) ;
 	        double u_n = u_n_minus_1 + sim.vars.utilityModule.alpha * (r_n - u_n_minus_1);
