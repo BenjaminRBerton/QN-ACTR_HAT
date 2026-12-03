@@ -726,6 +726,13 @@
     tars-input
     crosscheck
     crosscheck-next-phase
+    crosscheck-choice
+    crosscheck-observation
+    panpan-readback-result
+    panpan-readback-check-pending
+    panpan-vector-proposal
+    spoken-autopilot-callout
+    spoken-autopilot-pfd-x
     imaginal-pointer
     shortcut-target
     eicas-e1-n1
@@ -742,6 +749,7 @@
     atc-speech-return-phase
     atc-speech-return-stage
     atc-attention
+    takeoff-audio-pending
     tars-attention
     tars-proposal-pending
     atc-callsign-wait-ticks
@@ -751,6 +759,7 @@
     received-vector-navigation
     received-vector-callsign
     vector-target
+    vector-reference
     panpan-vectors-after-checklist
     panpan-readback-after-checklist
     panpan-answer-checklist-attempted
@@ -764,6 +773,16 @@
 ; situation-return-phase and situation-return-stage to the desired next goal
 ; state. Situation workers replace imaginal; the TARS worker sets tars-input
 ; on the caller's goal. Each worker releases goal-2 when it returns.
+
+; goal-3 owns the pending audio request. The main goal remains in its
+; cockpit phase until the aural buffer contains the corresponding sound.
+(chunk-type pending-takeoff-audio
+    event-id
+)
+
+(chunk-type pending-tars-audio
+    event-id
+)
 
 (chunk-type aircraft-component
     component-name
@@ -1012,6 +1031,10 @@
     (w-cleared-for-takeoff isa word value cleared-for-takeoff category procedure)
     (w-runway-heading isa word value maintain-runway-heading category heading)
     (w-to-five-thousand isa word value climb-to-five-thousand equivalent cleared-to-altitude-5000-ft-from-atc category altitude)
+    (w-line-up-and-hold isa word value line-up-and-hold category procedure)
+    (w-to-three-thousand isa word value climb-to-three-thousand equivalent cleared-to-altitude-3000-ft-from-atc category altitude)
+    (w-to-three-thousand-feet isa word value climb-to-three-thousand-feet equivalent cleared-to-altitude-3000-ft-from-atc category altitude)
+    (w-to-3000-feet isa word value climb-to-3000-feet equivalent cleared-to-altitude-3000-ft-from-atc category altitude)
     (w-direct-agmeb-then-omeki isa word value proceed-direct-agmeb-then-omeki category navigation)
     (w-on-one-one-eight-decimal-niner isa word value departure-on-one-one-eight-decimal-niner category frequency)
     (w-good-flight isa word value good-flight category ending)
@@ -1089,6 +1112,8 @@
     location        external
    ?aural>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =aural-location
@@ -1218,6 +1243,8 @@
     id              =event
    ?aural>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1237,15 +1264,227 @@
 )
 (spp discard-internal-speech :u 1000)
 
-; TARS audio may interrupt a task. Save its return point before encoding the
-; utterance. These audio-entry selections count as TARS coordination.
+; Attend TARS audio without replacing the phase of the live cockpit goal.
+; goal-3 reserves the shared audio channel until encoding succeeds or fails.
+; Keep the aural buffer available for the remaining words of an active
+; takeoff clearance or an ATC word already being encoded.
 (p t-i-detected-tars-sound
+   =goal>
+    isa             task
+    - tars-attention defer
+    - phase         listening-to-tars
+    - phase         listening-to-takeoff-clearance
+    - task-object   immediate-action-item
+    - status        atc-awaiting-callsign
+    - stage         6
+    - stage         encode-sound
+   =aural-location>
+    isa             audio-event
+    location        tars
+    id              =event
+   ?aural>
+    state           free
+   ?goal-3>
+    buffer          empty
+==>
+   +aural>
+    event           =event
+   +goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+)
+(spp t-i-detected-tars-sound :u 1000)
+
+; A same-task instruction leaves the live cockpit goal and its timers in place.
+(p t-i-discard-current-autopilot-engage-instruction
+    =goal>
+    isa             task
+    task-object     autopilot
+    task-value      engage
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         autopilot-can-be-engaged
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-autopilot-engage-instruction :u 5000)
+
+(p t-i-discard-current-autopilot-speed-mode-instruction
+    =goal>
+    isa             task
+    task-object     autopilot
+    task-value      set-spd-mode
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         800-feet-autopilot-speed-mode-can-be-armed-to-120-knots
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-autopilot-speed-mode-instruction :u 5000)
+
+(p t-i-discard-current-fire-switch-instruction
+    =goal>
+    isa             task
+    task-object     illuminated-engine-fire-switch
+    task-value      lift-cover-and-push
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         15-seconds-if-illuminated-engine-fire-light-is-on-engine-fire-switch-lift-cover-and-push
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-fire-switch-instruction :u 5000)
+
+(p t-i-discard-current-chrono-instruction
+    =goal>
+    isa             task
+    task-object     chrono
+    task-value      start
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         ready-to-start-chrono
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-chrono-instruction :u 5000)
+
+; Ignore a repeated offer only once TARS owns the current trim.
+; A locally started trim can still hand off after a new offer is decoded.
+(p t-i-discard-current-right-rudder-trim-instruction
+    =goal>
+    isa             task
+    task-object     rudder
+    task-value      trim
+    -human-role     performer
+    autonomy-role   performer
+    trim-attempts   tars
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         ready-to-trim-rudder-for-right-engine-failure-please-approve-or-deny
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-right-rudder-trim-instruction :u 5000)
+
+(p t-i-discard-current-left-rudder-trim-instruction
+    =goal>
+    isa             task
+    task-object     rudder
+    task-value      trim
+    -human-role     performer
+    autonomy-role   performer
+    trim-attempts   tars
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+    content         ready-to-trim-rudder-for-left-engine-failure-please-approve-or-deny
+==>
+    =goal>
+    -aural>
+    -goal-3>
+)
+(spp t-i-discard-current-left-rudder-trim-instruction :u 5000)
+
+; Preserve the live return point only when a decoded TARS sound is ready
+; for the speech handlers. Retain the aural chunk for the next production.
+(p t-i-handoff-parallel-tars-audio
+    =goal>
+    isa             task
+    phase           =live_phase
+    stage           =live_stage
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =event
+    =aural>
+    isa             sound
+    location        tars
+    event           =event
+==>
+    =aural>
+    -goal-3>
+    =goal>
+    tars-speech-return-phase =live_phase
+    tars-speech-return-stage =live_stage
+    phase           listening-to-tars
+    stage           encoding
+)
+(spp t-i-handoff-parallel-tars-audio :u 4000)
+
+; An expired event releases goal-3 without rewinding cockpit execution.
+(p t-i-release-failed-parallel-tars-audio
+    =goal-3>
+    isa             pending-tars-audio
+    ?aural>
+    state           error
+==>
+    -aural>
+    -goal-3>
+)
+(spp t-i-release-failed-parallel-tars-audio :u 4000)
+
+; If a different event reaches aural, release the reservation and leave
+; that sound available to its normal handler.
+(p t-i-release-replaced-parallel-tars-audio
+    =goal-3>
+    isa             pending-tars-audio
+    event-id        =pending
+    =aural>
+    isa             sound
+    - event         =pending
+==>
+    =aural>
+    -goal-3>
+)
+(spp t-i-release-replaced-parallel-tars-audio :u 4000)
+
+; Fall back to the original interruption path when a callsign wait has
+; no live timer for the more specific ATC listening rules.
+(p t-i-detected-tars-sound-callsign-fallback
    =goal>
     isa             task
     - tars-attention defer
     phase           =return_phase
     - phase         listening-to-tars
-    - task-object   immediate-action-item
+    status          atc-awaiting-callsign
     - stage         6
     stage           =return_stage
    =aural-location>
@@ -1254,6 +1493,8 @@
     id              =event
    ?aural>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1263,7 +1504,7 @@
     phase           listening-to-tars
     stage           encoding
 )
-(spp t-i-detected-tars-sound :u 1000)
+(spp t-i-detected-tars-sound-callsign-fallback :u 1000)
 
 ; During a focused execution round, release TARS audio without encoding it.
 (p defer-tars-sound-during-execution
@@ -1296,6 +1537,8 @@
     id              =event
    ?aural>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1331,6 +1574,8 @@
    ?aural>
     state           free
    !bind! =elapsed (+ =prior =current)
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1365,6 +1610,8 @@
    ?aural>
     state           free
    !bind! =elapsed (+ =prior =current)
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1392,6 +1639,8 @@
     id              =event
    ?aural>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -1423,7 +1672,7 @@
     atc-attention   decode
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-24r-decode-atc :u 2000)
+(spp t-i-tars-takeoff-request-24r-decode-atc :u 2002)
 (p t-i-tars-takeoff-request-24r-defer-atc
    =goal>
     isa             task
@@ -1438,9 +1687,10 @@
    -aural-location>
    =goal>
     atc-attention   defer
+    takeoff-audio-pending nil
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-24r-defer-atc :u 2002)
+(spp t-i-tars-takeoff-request-24r-defer-atc :u 2000)
 (p t-i-tars-takeoff-request-24l-decode-atc
    =goal>
     isa             task
@@ -1472,9 +1722,10 @@
    -aural-location>
    =goal>
     atc-attention   defer
+    takeoff-audio-pending nil
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-24l-defer-atc :u 2002)
+(spp t-i-tars-takeoff-request-24l-defer-atc :u 2000)
 (p t-i-tars-takeoff-request-06r-decode-atc
    =goal>
     isa             task
@@ -1491,7 +1742,7 @@
     atc-attention   decode
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-06r-decode-atc :u 2000)
+(spp t-i-tars-takeoff-request-06r-decode-atc :u 2002)
 (p t-i-tars-takeoff-request-06r-defer-atc
    =goal>
     isa             task
@@ -1506,9 +1757,76 @@
    -aural-location>
    =goal>
     atc-attention   defer
+    takeoff-audio-pending nil
     stage           tars-encoded-complete
 )
 (spp t-i-tars-takeoff-request-06r-defer-atc :u 2000)
+
+; A spoken altitude preset supplies the same report as the TARS panel.
+(p t-i-tars-preset-altitude-3000-encoded
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-am-setting-autopilot-altitude-preset-to-3000-feet-as-cleared-by-atc
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    stage           preset-altitude-callout-encoded
+    tars-input      cleared-to-altitude-3000-ft-from-atc
+)
+(spp t-i-tars-preset-altitude-3000-encoded :u 3000)
+
+(p t-i-tars-preset-altitude-5000-encoded
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+   =aural>
+    isa             sound
+    location        tars
+    content         i-am-setting-autopilot-altitude-preset-to-5000-feet-as-cleared-by-atc
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    stage           preset-altitude-callout-encoded
+    tars-input      cleared-to-altitude-5000-ft-from-atc
+)
+(spp t-i-tars-preset-altitude-5000-encoded :u 3000)
+
+(p t-i-start-preset-altitude-from-tars-speech
+   =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       preset-altitude-callout-encoded
+==>
+   -goal-2>
+   +temporal>
+    isa                         clear
+   =goal>
+    task-object                 select-altitude
+    task-value                  preset-as-cleared
+    human-role                  supporter
+    autonomy-role               performer
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       perform-task
+    crosscheck                  nil
+    crosscheck-choice           nil
+    crosscheck-observation      nil
+    status                      nil
+    shortcut-target             nil
+    tars-speech-return-phase    nil
+    tars-speech-return-stage    nil
+    situation-return-phase      nil
+    situation-return-stage      nil
+)
+(spp t-i-start-preset-altitude-from-tars-speech :u 3000)
 
 ; Generic TARS utterance encoding contributes to coordination even when the
 ; utterance has no dedicated task-entry rule.
@@ -1617,7 +1935,7 @@
     +temporal>
     isa             clear
     =goal>
-    phase           check-allocation
+    phase           decide-crosscheck
     stage           7
     crosscheck-next-phase resolve-spoken-alarm
     status          nil
@@ -1673,7 +1991,7 @@
     +temporal>
     isa             clear
     =goal>
-    phase           check-allocation
+    phase           decide-crosscheck
     stage           7
     crosscheck-next-phase resolve-spoken-alarm
     status          nil
@@ -1809,6 +2127,30 @@
 
 ; Approve the awaited PanPan vectors proposal even if the TARS allocation
 ; changes before the proposal arrives.
+; Compare encoded readback speech against the separately encoded ATC vectors.
+; Store only complete comparisons. The later proposal decides whether to use it.
+(p t-i-retain-panpan-readback-comparison
+    =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       encoding
+    received-vector-heading     =heading
+    received-vector-altitude    =altitude
+    =aural>
+    isa                         sound
+    location                    tars
+    content                     =content
+    !bind! =result (compare-panpan-readback =content =heading =altitude)
+==>
+    !output! (=content)
+    -aural>
+    -aural-location>
+    =goal>
+    stage                       tars-encoded-complete
+    panpan-readback-result      =result
+)
+(spp t-i-retain-panpan-readback-comparison :u 2200)
+
 (p t-i-tars-vectors-proposal-approve-as-supporter
    =goal>
     isa             task
@@ -1819,11 +2161,117 @@
     isa             sound
     location        tars
     content         do-you-want-me-to-set-the-heading-and-altitude-following-atc-vectors?
-   ?manual>
-    state           free
 ==>
-   -aural>
-   -aural-location>
+    -aural>
+    -aural-location>
+    =goal>
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       resolve-panpan-vector-proposal
+    panpan-vector-proposal      scoring
+)
+(spp t-i-tars-vectors-proposal-approve-as-supporter :u 3000)
+
+(p t-i-panpan-readback-confirmed
+    =goal>
+    isa                         task
+    phase                       resolve-panpan-vector-proposal
+    stage                       1
+    crosscheck-choice           yes
+    panpan-readback-result      confirmed
+==>
+    !output! (panpan-readback-crosscheck confirmed)
+    =goal>
+    panpan-readback-check-pending nil
+    phase                       approve-panpan-vector-proposal
+)
+(spp t-i-panpan-readback-confirmed :reward 0)
+
+(p t-i-panpan-readback-discrepancy
+    =goal>
+    isa                         task
+    phase                       resolve-panpan-vector-proposal
+    stage                       1
+    crosscheck-choice           yes
+    panpan-readback-result      discrepancy
+==>
+    !output! (panpan-readback-crosscheck discrepancy)
+    =goal>
+    panpan-readback-check-pending nil
+    phase                       approve-panpan-vector-proposal
+)
+(spp t-i-panpan-readback-discrepancy :reward 1)
+
+(p t-i-panpan-readback-unverified
+    =goal>
+    isa                         task
+    phase                       resolve-panpan-vector-proposal
+    stage                       1
+    crosscheck-choice           yes
+    panpan-readback-result      nil
+==>
+    !output! (panpan-readback-crosscheck unverified)
+    =goal>
+    panpan-readback-check-pending t
+    phase                       approve-panpan-vector-proposal
+)
+
+(p t-i-panpan-readback-crosscheck-declined
+    =goal>
+    isa                         task
+    phase                       resolve-panpan-vector-proposal
+    stage                       1
+    crosscheck-choice           no
+==>
+    =goal>
+    panpan-readback-check-pending nil
+    phase                       approve-panpan-vector-proposal
+)
+
+; The readback can arrive after the proposal. Score it when it is encoded.
+(p t-i-panpan-late-readback-confirmed
+    =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       tars-encoded-complete
+    panpan-readback-check-pending t
+    panpan-readback-result      confirmed
+==>
+    !output! (panpan-readback-crosscheck confirmed)
+    =goal>
+    panpan-readback-check-pending nil
+    panpan-readback-result      nil
+)
+(spp t-i-panpan-late-readback-confirmed :u 3500)
+(spp t-i-panpan-late-readback-confirmed :reward 0)
+
+(p t-i-panpan-late-readback-discrepancy
+    =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       tars-encoded-complete
+    panpan-readback-check-pending t
+    panpan-readback-result      discrepancy
+==>
+    !output! (panpan-readback-crosscheck discrepancy)
+    =goal>
+    panpan-readback-check-pending nil
+    panpan-readback-result      nil
+)
+(spp t-i-panpan-late-readback-discrepancy :u 3500)
+(spp t-i-panpan-late-readback-discrepancy :reward 1)
+
+; Approval returns to AOI scanning. Cancel the interrupted task's worker
+; because its completion rule can no longer return to the interrupted task.
+(p t-i-approve-panpan-vector-proposal-after-decision
+    =goal>
+    isa                         task
+    phase                       approve-panpan-vector-proposal
+    stage                       1
+    ?manual>
+    state                       free
+==>
+   -goal-2>
    +manual>
     isa                 customized-manual-action
     name                agent-set-bool
@@ -1842,10 +2290,14 @@
     stage           1
     status          wait-teammate
     tars-proposal-pending nil
+    panpan-vector-proposal nil
+    panpan-readback-result nil
+    crosscheck-choice nil
+    situation-return-phase nil
+    situation-return-stage nil
     tars-speech-return-phase nil
     tars-speech-return-stage nil
 )
-(spp t-i-tars-vectors-proposal-approve-as-supporter :u 3000)
 
 ; With no proposal pending, read the TARS interface to establish the current
 ; task allocation before acting on the vectors suggestion.
@@ -1867,6 +2319,7 @@
    phase            attending-aoi
    stage            1
    status           tars-input-vectors
+   panpan-vector-proposal t
    tars-proposal-pending nil
    +imaginal>
    isa              aoi
@@ -1980,6 +2433,32 @@
 )
 (spp t-i-tars-check-encoded-during-situation :u 3000)
 
+; Resume the EICAS parent so it can collect the result from goal-2.
+(p t-i-tars-check-encoded-during-eicas
+   =goal>
+    isa                       task
+    phase                     listening-to-tars
+    stage                     encoding
+    tars-speech-return-phase  waiting-for-eicas
+    tars-speech-return-stage  =return_stage
+   =goal-2>
+    isa                       task
+    task-object               eicas
+   =aural>
+    isa                       sound
+    location                  tars
+    content                   check
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    phase                     waiting-for-eicas
+    stage                     =return_stage
+    tars-speech-return-phase  nil
+    tars-speech-return-stage  nil
+)
+(spp t-i-tars-check-encoded-during-eicas :u 3000)
+
 ; Keep the TARS input reader's handoff reachable when CHECK interrupts it.
 (p t-i-tars-check-encoded-during-tars-input
    =goal>
@@ -2013,6 +2492,8 @@
     isa             task
     phase           listening-to-tars
     stage           encoding
+    -tars-speech-return-phase waiting-for-eicas
+    -tars-speech-return-stage wait-for-tars-takeoff-flaps
    =aural>
     isa             sound
     location        tars
@@ -2118,13 +2599,9 @@
     ?imaginal>
          state                    free
 ==>
-            +temporal>
-                isa                      clear
-            =goal>
-                phase                    =return_phase
-                stage                    =return_stage
-                tars-speech-return-phase nil
-                tars-speech-return-stage nil
+    -aural>
+    =goal>
+    stage                       tars-encoded-complete
 )
 (spp t-i-tars-pitot-heat-is-off-encoded-sound :u 2000)
 
@@ -2142,13 +2619,9 @@
     ?imaginal>
          state                    free
 ==>
-            +temporal>
-                isa                      clear
-            =goal>
-                phase                    =return_phase
-                stage                    =return_stage
-                tars-speech-return-phase nil
-                tars-speech-return-stage nil
+    -aural>
+    =goal>
+    stage                       tars-encoded-complete
 )
 (spp t-i-tars-pax-safety-switch-if-off-encoded-sound :u 2000)
 
@@ -2157,11 +2630,9 @@
 (p t-i-tars-takeoff-clearance-callout-restart-atc-timer
     =goal>
      isa                         task
-     task-object                 takeoff-clearance
-     task-value                  confirm
      phase                       listening-to-tars
      stage                       encoding
-     tars-speech-return-phase    perform-task
+     tars-speech-return-phase    listening-to-takeoff-clearance
      tars-speech-return-stage    waiting
     =aural>
      isa                         sound
@@ -2175,7 +2646,7 @@
     +temporal>
      isa                         clear
     =goal>
-     phase                       perform-task
+     phase                       listening-to-takeoff-clearance
      stage                       start-timing
      tars-speech-return-phase    nil
      tars-speech-return-stage    nil
@@ -2512,60 +2983,6 @@
 )
 (spp t-i-tars-push-right-bottle-human-performer-entry :u 3000)
 
-(p t-i-tars-use-left-bottle-callout-during-check
-    =goal>
-    isa             task
-    task-object     illuminated-bottle-armed-switch
-    task-value      push
-    phase           listening-to-tars
-    stage           encoding
-    tars-speech-return-phase perform-task
-    tars-input      nil
-    =aural>
-    isa             sound
-    location        tars
-    content         thirty-seconds-have-passed-if-light-remains-on-push-left-bottle-discharge
-==>
-    -aural>
-    -aural-location>
-    -visual-location>
-    =goal>
-    phase           perform-task
-    stage           1
-    status          nil
-    tars-input      left
-    tars-speech-return-phase nil
-    tars-speech-return-stage nil
-)
-(spp t-i-tars-use-left-bottle-callout-during-check :u 3000)
-
-(p t-i-tars-use-right-bottle-callout-during-check
-    =goal>
-    isa             task
-    task-object     illuminated-bottle-armed-switch
-    task-value      push
-    phase           listening-to-tars
-    stage           encoding
-    tars-speech-return-phase perform-task
-    tars-input      nil
-    =aural>
-    isa             sound
-    location        tars
-    content         thirty-seconds-have-passed-if-light-remains-on-push-right-bottle-discharge
-==>
-    -aural>
-    -aural-location>
-    -visual-location>
-    =goal>
-    phase           perform-task
-    stage           3
-    status          right
-    tars-input      right
-    tars-speech-return-phase nil
-    tars-speech-return-stage nil
-)
-(spp t-i-tars-use-right-bottle-callout-during-check :u 3000)
-
 ; Encode TARS takeoff and climb callouts, then resume the saved task stage.
 (p t-i-tars-rotate-encoded-sound
    =goal>
@@ -2617,25 +3034,22 @@
 
 (p t-i-tars-800-feet-i-am-arming-autopilot-flc-mode-to-v2-120-knots-encoded-sound
     =goal>
-     isa                         task
-     phase                       listening-to-tars
-     stage                       encoding
-     tars-speech-return-phase    =return_phase
-     tars-speech-return-stage    =return_stage
+    isa                         task
+    phase                       listening-to-tars
+    stage                       encoding
     =aural>
-     isa                         sound
-     location                    tars
-     content                     800-feet-i-am-arming-autopilot-flc-mode-to-v2-120-knots
-    ?imaginal>
-         state                    free
+    isa                         sound
+    location                    tars
+    content                     800-feet-i-am-arming-autopilot-flc-mode-to-v2-120-knots
 ==>
-    +temporal>
-        isa                      clear
+    -aural>
+    -aural-location>
     =goal>
-        phase                    =return_phase
-        stage                    =return_stage
-        tars-speech-return-phase nil
-        tars-speech-return-stage nil
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       check-spoken-autopilot
+    spoken-autopilot-callout    800-feet-i-am-arming-autopilot-flc-mode-to-v2-120-knots
+    spoken-autopilot-pfd-x      1300
 )
 (spp t-i-tars-800-feet-i-am-arming-autopilot-flc-mode-to-v2-120-knots-encoded-sound :u 2000)
 
@@ -2730,28 +3144,200 @@
 
 (p t-i-tars-speed-mode-armed-encoded-sound
     =goal>
-     isa                         task
-     phase                       listening-to-tars
-     stage                       encoding
-     tars-speech-return-phase    =return_phase
-     tars-speech-return-stage    =return_stage
+    isa                         task
+    phase                       listening-to-tars
+    stage                       encoding
     =aural>
-     isa                         sound
-     location                    tars
-     content                     speed-mode-armed
-    ?imaginal>
-         state                    free
+    isa                         sound
+    location                    tars
+    content                     speed-mode-armed
 ==>
-    +temporal>
-        isa                      clear
+    -aural>
+    -aural-location>
     =goal>
-        phase                    =return_phase
-        stage                    =return_stage
-        tars-speech-return-phase nil
-        tars-speech-return-stage nil
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       check-spoken-autopilot
+    spoken-autopilot-callout    speed-mode-armed
+    spoken-autopilot-pfd-x      1300
 )
 (spp t-i-tars-speed-mode-armed-encoded-sound :u 2000)
 
+
+
+; The incoming TARS speech normalizer drops decimal points (237.0 -> 2370).
+(p t-i-tars-heading-mode-237-encoded-sound
+    =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       encoding
+    =aural>
+    isa                         sound
+    location                    tars
+    content                     i-am-arming-autopilot-heading-mode-to-2370-degrees
+==>
+    -aural>
+    -aural-location>
+    =goal>
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       check-spoken-autopilot
+    spoken-autopilot-callout    i-am-arming-autopilot-heading-mode-to-2370-degrees
+    spoken-autopilot-pfd-x      1200
+)
+(spp t-i-tars-heading-mode-237-encoded-sound :u 2000)
+
+(p t-i-spoken-autopilot-crosscheck-skipped
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       1
+    crosscheck-choice           no
+    spoken-autopilot-callout    =callout
+==>
+    !output! (spoken-autopilot-crosscheck skipped =callout)
+    =goal>
+    phase                       listening-to-tars
+    stage                       tars-encoded-complete
+    crosscheck-choice           nil
+    spoken-autopilot-callout    nil
+    spoken-autopilot-pfd-x      nil
+)
+
+; Reuse the PFD mode annunciator locations when vision is idle. If the
+; interrupted task still owns a visual result, sample the same PFD inputs
+; without replacing its buffers.
+(p t-i-spoken-autopilot-crosscheck-locate-pfd
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       1
+    crosscheck-choice           yes
+    spoken-autopilot-pfd-x      =x
+    ?goal-2>
+    buffer                      empty
+    ?visual>
+    state                       free
+    buffer                      empty
+    ?visual-location>
+    buffer                      empty
+==>
+    +visual-location>
+    isa                         visual-location
+    screen-x                    =x
+    screen-y                    680
+    =goal>
+    stage                       encode-pfd-mode
+)
+(spp t-i-spoken-autopilot-crosscheck-locate-pfd :u 2000)
+
+(p t-i-spoken-autopilot-crosscheck-preserve-vision
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       1
+    crosscheck-choice           yes
+==>
+    =goal>
+    stage                       read-pfd-mode
+)
+
+(p t-i-spoken-autopilot-crosscheck-encode-pfd
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       encode-pfd-mode
+    =visual-location>
+    isa                         visual-location
+    ?visual>
+    state                       free
+==>
+    +visual>
+    isa                         move-attention
+    screen-pos                  =visual-location
+    =goal>
+    stage                       wait-for-pfd-mode
+)
+
+(p t-i-spoken-autopilot-crosscheck-pfd-encoded
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       wait-for-pfd-mode
+    ?visual>
+    state                       free
+    buffer                      full
+==>
+    -visual>
+    =goal>
+    stage                       read-pfd-mode
+)
+
+(p t-i-spoken-autopilot-crosscheck-pfd-location-unavailable
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       encode-pfd-mode
+    ?visual-location>
+    state                       error
+==>
+    =goal>
+    stage                       read-pfd-mode
+)
+
+(p t-i-spoken-autopilot-crosscheck-pfd-encoding-failed
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       wait-for-pfd-mode
+    ?visual>
+    state                       error
+==>
+    =goal>
+    stage                       read-pfd-mode
+)
+
+(p t-i-spoken-autopilot-crosscheck-read-spd
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       read-pfd-mode
+    spoken-autopilot-callout    =callout
+    spoken-autopilot-pfd-x      1300
+    !bind! =mode (read_input flc_mode)
+    !bind! =selected (read_input autopilot_airspeed)
+    !bind! =mode_matches (= =mode 2)
+    !bind! =selection_matches (<= (abs (- =selected 120)) 4)
+==>
+    !output! (spoken-autopilot-crosscheck spd =callout mode =mode mode-matches =mode_matches selected =selected selection-matches =selection_matches)
+    =goal>
+    phase                       listening-to-tars
+    stage                       tars-encoded-complete
+    crosscheck-choice           nil
+    spoken-autopilot-callout    nil
+    spoken-autopilot-pfd-x      nil
+)
+
+(p t-i-spoken-autopilot-crosscheck-read-hdg
+    =goal>
+    isa                         task
+    phase                       check-spoken-autopilot
+    stage                       read-pfd-mode
+    spoken-autopilot-callout    =callout
+    spoken-autopilot-pfd-x      1200
+    !bind! =mode (read_input heading_mode)
+    !bind! =selected (read_input heading_sel)
+    !bind! =mode_matches (= =mode 2)
+    !bind! =selection_matches (= =selected 237)
+==>
+    !output! (spoken-autopilot-crosscheck hdg =callout mode =mode mode-matches =mode_matches selected =selected selection-matches =selection_matches)
+    =goal>
+    phase                       listening-to-tars
+    stage                       tars-encoded-complete
+    crosscheck-choice           nil
+    spoken-autopilot-callout    nil
+    spoken-autopilot-pfd-x      nil
+)
 
 (p t-i-tars-climb-to-1500-aim-for-120-knots-encoded-sound
    =goal>
@@ -2840,17 +3426,25 @@
    ?imaginal>
        state                    free
 ==>
-    +temporal>
-        isa                      clear
-    +goal>
-        isa                     task
-        task-object             rudder
-        task-value              trim
-        phase                   perform-task
-        stage                   1
-        human-role              supporter
-        autonomy-role           performer
+    -aural>
+    -aural-location>
     -goal-2>
+    +temporal>
+    isa                         clear
+    =goal>
+    task-object                 rudder
+    task-value                  trim
+    phase                       perform-task
+    stage                       1
+    status                      nil
+    human-role                  supporter
+    autonomy-role               performer
+    trim-attempts               tars
+    tars-attention              attend
+    situation-return-phase      nil
+    situation-return-stage      nil
+    tars-speech-return-phase    nil
+    tars-speech-return-stage    nil
 )
 (spp t-i-tars-ready-to-trim-rudder-right-encoded-sound :u 2000)
 
@@ -2868,17 +3462,25 @@
    ?imaginal>
        state                    free
 ==>
-    +temporal>
-        isa                      clear
-    +goal>
-        isa                     task
-        task-object             rudder
-        task-value              trim
-        phase                   perform-task
-        stage                   1
-        human-role              supporter
-        autonomy-role           performer
+    -aural>
+    -aural-location>
     -goal-2>
+    +temporal>
+    isa                         clear
+    =goal>
+    task-object                 rudder
+    task-value                  trim
+    phase                       perform-task
+    stage                       1
+    status                      nil
+    human-role                  supporter
+    autonomy-role               performer
+    trim-attempts               tars
+    tars-attention              attend
+    situation-return-phase      nil
+    situation-return-stage      nil
+    tars-speech-return-phase    nil
+    tars-speech-return-stage    nil
 )
 (spp t-i-tars-ready-to-trim-rudder-left-encoded-sound :u 2000)
 
@@ -3060,13 +3662,17 @@
 (p t-i-tars-speech-ended-restart-atc-message-timer
    =goal>
     isa             task
+    - atc-attention defer
     phase           listening-to-tars
     stage           tars-encoded-complete
-    tars-speech-return-phase perform-task
+    tars-speech-return-phase =return_phase
     tars-speech-return-stage waiting
+   =imaginal>
+    isa             clearance
 ==>
+   =imaginal>
    =goal>
-    phase           perform-task
+    phase           =return_phase
     stage           start-timing
     tars-speech-return-phase nil
     tars-speech-return-stage nil
@@ -3088,6 +3694,8 @@
     state           free
    !bind! =event (find-unattended-atc-audio-event)
    !eval! (find-unattended-atc-audio-event)
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -3164,97 +3772,12 @@
 )
 (spp t-i-tars-speech-ended-restart-flaps-retraction-timer :u 2000)
 
-; TARS announcements can interrupt either selector check. Restart the polling
-; clock on return, as for the flaps retraction check.
-(p t-i-tars-speech-ended-restart-panpan-heading-poll
-   =goal>
-    isa                         task
-    task-object                 heading
-    task-value                  set-accordingly
-    phase                       listening-to-tars
-    stage                       tars-encoded-complete
-    tars-speech-return-phase    perform-task
-    tars-speech-return-stage    waiting-for-heading-selection
-==>
-   +temporal>
-    isa                         time
-    ticks                       0
-   =goal>
-    phase                       perform-task
-    stage                       waiting-for-heading-selection
-    tars-speech-return-phase    nil
-    tars-speech-return-stage    nil
-)
-(spp t-i-tars-speech-ended-restart-panpan-heading-poll :u 2000)
-
-(p t-i-tars-speech-ended-restart-panpan-heading-vector-wait
-   =goal>
-    isa                         task
-    task-object                 heading
-    task-value                  set-accordingly
-    phase                       listening-to-tars
-    stage                       tars-encoded-complete
-    tars-speech-return-phase    perform-task
-    tars-speech-return-stage    waiting-for-heading-vector
-==>
-   +temporal>
-    isa                         time
-    ticks                       0
-   =goal>
-    phase                       perform-task
-    stage                       waiting-for-heading-vector
-    tars-speech-return-phase    nil
-    tars-speech-return-stage    nil
-)
-(spp t-i-tars-speech-ended-restart-panpan-heading-vector-wait :u 2000)
-
-(p t-i-tars-speech-ended-restart-panpan-altitude-poll
-   =goal>
-    isa                         task
-    task-object                 altitude
-    task-value                  set-accordingly
-    phase                       listening-to-tars
-    stage                       tars-encoded-complete
-    tars-speech-return-phase    perform-task
-    tars-speech-return-stage    waiting-for-altitude-selection
-==>
-   +temporal>
-    isa                         time
-    ticks                       0
-   =goal>
-    phase                       perform-task
-    stage                       waiting-for-altitude-selection
-    tars-speech-return-phase    nil
-    tars-speech-return-stage    nil
-)
-(spp t-i-tars-speech-ended-restart-panpan-altitude-poll :u 2000)
-
-(p t-i-tars-speech-ended-restart-panpan-altitude-vector-wait
-   =goal>
-    isa                         task
-    task-object                 altitude
-    task-value                  set-accordingly
-    phase                       listening-to-tars
-    stage                       tars-encoded-complete
-    tars-speech-return-phase    perform-task
-    tars-speech-return-stage    waiting-for-altitude-vector
-==>
-   +temporal>
-    isa                         time
-    ticks                       0
-   =goal>
-    phase                       perform-task
-    stage                       waiting-for-altitude-vector
-    tars-speech-return-phase    nil
-    tars-speech-return-stage    nil
-)
-(spp t-i-tars-speech-ended-restart-panpan-altitude-vector-wait :u 2000)
-
 ; ATC sound handling is separate from TARS speech coordination. Only the
 ; explicit choice to leave the radio exchange to TARS is tagged below.
 (p detected-atc-sound-during-engine-anti-ice
    =goal>
     isa                       task
+    - takeoff-audio-pending t
     - atc-attention           defer
     task-object               engine-anti-ice-switches
     phase                     =return_phase
@@ -3266,6 +3789,8 @@
     id                        =event
    ?aural>
     state                     free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event                     =event
@@ -3279,9 +3804,11 @@
 (p detected-sound
    =goal>
     isa             task
+    - takeoff-audio-pending t
     - atc-attention defer
     phase           =return_phase
     - phase         listening-to-tars
+    - phase         listening-to-takeoff-clearance
     - stage         encode-sound
     - status        atc-awaiting-callsign
     - task-value    check-done
@@ -3299,6 +3826,8 @@
      state          free
    ?imaginal>
      state          free
+   ?goal-3>
+    buffer          empty
    ==>
    +aural>
      event          =event
@@ -3349,6 +3878,8 @@
     state           free
    ?imaginal>
     state           free
+    ?goal-3>
+    buffer          empty
 ==>
    +aural>
     event           =event
@@ -3359,33 +3890,132 @@
 )
 (spp detected-atc-sound-during-emergency-readback :u 1000)
 
+; Attend the first ATC word while cockpit work continues. The audicon
+; retains unattended events even if TARS overwrote aural-location.
+(p detected-first-atc-sound-for-takeoff-clearance
+   =goal>
+    isa             task
+    takeoff-audio-pending t
+    -phase          listening-to-tars
+    -atc-attention  defer
+   ?goal-3>
+    buffer          empty
+   ?aural>
+    state           free
+    buffer          empty
+   !bind! =event (find-unattended-atc-audio-event)
+   !eval! (find-unattended-atc-audio-event)
+==>
+   +aural>
+    event           =event
+   +goal-3>
+    isa             pending-takeoff-audio
+    event-id        =event
+)
+(spp detected-first-atc-sound-for-takeoff-clearance :u 2000)
+
+; At the start of a scan, imaginal is available for the clearance.
+(p t-e-start-decoding-first-takeoff-word
+   =goal>
+    isa             task
+    phase           attend-aoi
+    stage           1
+    takeoff-audio-pending t
+   =goal-3>
+    isa             pending-takeoff-audio
+    event-id        =event
+   =aural>
+    isa             sound
+    location        atc
+    event           =event
+   ?goal-2>
+    buffer          empty
+   ?imaginal>
+    state           free
+   ?retrieval>
+    state           free
+==>
+   =aural>
+   =goal-3>
+   +imaginal>
+    isa             clearance
+    procedure       takeoff
+   =goal>
+    phase           listening-to-takeoff-clearance
+    stage           encode-sound
+    takeoff-audio-pending nil
+)
+(spp t-e-start-decoding-first-takeoff-word :u 2000)
+
+(p t-e-release-failed-first-takeoff-audio
+   =goal-3>
+    isa             pending-takeoff-audio
+   ?aural>
+    state           error
+==>
+   -aural>
+   -goal-3>
+)
+(spp t-e-release-failed-first-takeoff-audio :u 3000)
+
+(p t-e-release-replaced-first-takeoff-audio
+   =goal-3>
+    isa             pending-takeoff-audio
+    event-id        =pending
+   =aural>
+    isa             sound
+    -event          =pending
+==>
+   =aural>
+   -goal-3>
+)
+(spp t-e-release-replaced-first-takeoff-audio :u 3000)
+
+(p t-i-release-first-takeoff-audio-when-deferred
+   =goal>
+    isa             task
+    atc-attention   defer
+   =goal-3>
+    isa             pending-takeoff-audio
+   ?aural>
+    state           free
+==>
+   -aural>
+   -goal-3>
+)
+(spp t-i-release-first-takeoff-audio-when-deferred :u 3000)
+
 ; Stop the takeoff-clearance silence timer only when another ATC word arrives.
 ; Audio encoding may finish after the timer would otherwise reach tick 36.
 (p detected-atc-sound-during-takeoff-clearance
    =goal>
     isa             task
     - atc-attention defer
-    task-object     takeoff-clearance
-    task-value      confirm
-    phase           perform-task
+    phase           listening-to-takeoff-clearance
     stage           waiting
-   =aural-location>
-    isa             audio-event
-    location        atc
-    id              =event
    ?aural>
     state           free
+    buffer          empty
    ?retrieval>
     state           free
    ?imaginal>
     state           free
+    ?goal-3>
+    buffer          empty
+   !bind! =event (find-unattended-atc-audio-event)
+   !eval! (find-unattended-atc-audio-event)
 ==>
    +aural>
     event           =event
+   +goal-3>
+    isa             pending-takeoff-audio
+    event-id        =event
    +temporal>
     isa             clear
    =goal>
     stage           encode-sound
+    atc-speech-return-phase listening-to-takeoff-clearance
+    atc-speech-return-stage start-timing
 )
 (spp detected-atc-sound-during-takeoff-clearance :u 1000)
 
@@ -3877,6 +4507,9 @@
     altitude        nil
     airspeed        nil
     vertical-speed  nil
+   ?visual>
+    state           free
+    buffer          full
    ?imaginal>
     state		free
 !bind! =value (read_input slip)		; hard coded way to get the checklist item from PFD AoI
@@ -3937,6 +4570,24 @@
 
 ; Rudder-trim task execution begins once slip and altitude are available.
 ; Keep the partial PFD situation in imaginal while trim is performed.
+(p t-e-pfd-continue-rudder-trim-precheck
+   =goal-2>
+    isa                         task
+    task-object                 pfd
+    phase                       read-pfd
+    stage                       check-opportunistic-rudder-trim
+    situation-return-stage      verify-rudder-trim-pfd
+   =imaginal>
+    isa                         aviate-situation
+   ?imaginal>
+    state                       free
+==>
+   =imaginal>
+   =goal-2>
+    stage                       4
+)
+(spp t-e-pfd-continue-rudder-trim-precheck :u 1000)
+
 (p t-e-pfd-skip-opportunistic-rudder-trim-low-altitude
    =goal-2>
     isa         task
@@ -4022,6 +4673,7 @@
     task-object     pfd
     phase           read-pfd
     stage           check-opportunistic-rudder-trim
+    -situation-return-stage verify-rudder-trim-pfd
     -trim-attempts  tars
    =imaginal>
     isa             aviate-situation
@@ -4043,6 +4695,7 @@
     task-object     pfd
     phase           read-pfd
     stage           check-opportunistic-rudder-trim
+    -situation-return-stage verify-rudder-trim-pfd
     -trim-attempts  tars
    =imaginal>
     isa             aviate-situation
@@ -5935,7 +6588,7 @@
     tars-attention  attend
     stage           6-1
 )
-(spp t-i-x-6-choose-to-attend-tars :u 10)
+(spp t-i-x-6-choose-to-attend-tars :u 2)
 
 (p t-i-x-6-choose-to-defer-tars
    =goal>
@@ -5949,7 +6602,7 @@
     tars-attention  defer
     stage           6-1
 )
-(spp t-i-x-6-choose-to-defer-tars :u 30)
+(spp t-i-x-6-choose-to-defer-tars :u 1)
 
 ;; ELSE IF NOT TASK WAITING AND THE TASK REPRESENTATION FORMED IS DIFFERENT FROM GOAL
 ;; THEN PROCEED TO NEXT STEPS TO READ TASK ALLOCATION INFORMATION
@@ -6137,36 +6790,64 @@
     situation-return-stage 1
 )
 
-; Choose once for both checklist tasks and alarms entered from speech.
-(p t-i-x-7-decide-crosscheck
+; Interface allocation and speech use the same noisy utility comparison.
+(p t-i-choose-crosscheck-after-allocation
     =goal>
-     isa		        task
-     phase              check-allocation
-     stage              7
-    - autonomy-role     n-a
-     crosscheck-next-phase =next_phase
+    isa                         task
+    phase                       check-allocation
+    stage                       7
+    -autonomy-role              n-a
 ==>
     =goal>
-     crosscheck        yes
-     phase             =next_phase
-     stage             1
-     crosscheck-next-phase nil
+    phase                       decide-crosscheck
 )
+
+(p t-i-x-7-decide-crosscheck
+    =goal>
+    isa                         task
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       =next_phase
+==>
+    =goal>
+    crosscheck-choice           yes
+    phase                       =next_phase
+    stage                       1
+    crosscheck-next-phase       nil
+)
+(spp t-i-x-7-decide-crosscheck :u 10)
 
 (p t-i-x-7-no-crosscheck
     =goal>
-     isa		        task
-     phase              check-allocation
-     stage              7
-    - autonomy-role      n-a
-     crosscheck-next-phase =next_phase
+    isa                         task
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       =next_phase
 ==>
     =goal>
-     crosscheck        no
-     phase             =next_phase
-     stage             1
-     crosscheck-next-phase nil
+    crosscheck-choice           no
+    phase                       =next_phase
+    stage                       1
+    crosscheck-next-phase       nil
 )
+(spp t-i-x-7-no-crosscheck :u 10)
+
+; Apply the choice to checklist tasks and spoken alarms. A spoken autopilot
+; check leaves the interrupted task's existing crosscheck flag alone.
+(p t-i-apply-task-crosscheck-choice
+    =goal>
+    isa                         task
+    phase                       =phase
+    -phase                      check-spoken-autopilot
+    -panpan-vector-proposal     scoring
+    stage                       1
+    crosscheck-choice           =choice
+==>
+    =goal>
+    crosscheck                  =choice
+    crosscheck-choice           nil
+)
+(spp t-i-apply-task-crosscheck-choice :u 3000)
 
 (p t-i-tars-n-a-allocation-go-to-perform-task
     =goal>
@@ -6234,6 +6915,7 @@
     =goal>
      isa                    task
      phase                  request-tars-input
+     crosscheck-choice      nil
      situation-return-phase =return_phase
      situation-return-stage =return_stage
 ==>
@@ -6402,23 +7084,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Recognize the ATC clearance, represent its words, and perform the pilot's
 ; readback. Separate productions below decide TARS allocation and handoff.
-(p t-e-enter-takeoff-clearance
-   =goal>
-	isa		        task
-    task-object	    takeoff-clearance
-    task-value      confirm
-	phase		    perform-task
-    stage           1
-    human-role      nil
-    =imaginal>
-    - procedure     takeoff; hasn't started encoding takeoff clearance yet
-    - callsign      c-poly
-==>
-   =imaginal>
-   =goal>
-    stage		    wait
-)
-(spp t-e-enter-takeoff-clearance :u 1000) ;higher than default of value-pair not found
 ;;;;;;;;;;;;;;;COMPARE WORD TO SELF CALLSIGN TO DETERMINE IF THE CLEARANCE IS FOR US;;;;;;;;;;;;;;;;
 ; Callsign recognition starts from Idle/Waiting and acquires the task.
 (p retrieve-self-callsign
@@ -6463,7 +7128,7 @@
     task-value      confirm
     human-role      nil
     autonomy-role   nil
-    phase           perform-task
+    phase           listening-to-takeoff-clearance
     stage           waiting
     +imaginal>
     isa             clearance
@@ -6517,39 +7182,22 @@
 (spp is-not-our-callsign :u 2)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;WAIT FOR NEXT WORD FROM ATC;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-(p t-e-wait-for-next-word
+(p t-e-monitor-for-first-takeoff-word
     =goal>
-    isa         task
-    task-object takeoff-clearance
-    task-value  confirm
-    phase       perform-task
-    human-role  performer
-    stage       1
+    isa             task
+    task-object     takeoff-clearance
+    task-value      confirm
+    phase           perform-task
+    stage           1
+    -atc-attention  defer
 ==>
     =goal>
-    stage      start-timing
+    phase           attend-aoi
+    stage           1
+    status          wait-teammate
+    takeoff-audio-pending t
 )
-(spp t-e-wait-for-next-word :u 1000) ;higher than default of value-pair not found
-
-; Callsign recognition starts listening before TARS allocation is known.
-; Restart the silence timer after each represented word in that interval.
-(p t-e-wait-for-next-word-before-allocation
-    =goal>
-    isa         task
-    task-object takeoff-clearance
-    task-value  confirm
-    phase       perform-task
-    human-role  nil
-    stage       1
-    =imaginal>
-    isa         clearance
-    procedure   takeoff
-==>
-    =imaginal>
-    =goal>
-    stage       start-timing
-)
-(spp t-e-wait-for-next-word-before-allocation :u 1000)
+(spp t-e-monitor-for-first-takeoff-word :u 1000)
 
 ; Shared by takeoff clearance and emergency ATC replies.
 (p t-e-start-timing
@@ -6571,7 +7219,6 @@
 (p t-e-atc-not-speaking-end-of-message
     =goal>
     isa         task
-    phase       perform-task
     stage       waiting
     =imaginal>
     isa         clearance
@@ -6587,80 +7234,80 @@
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;RETRIEVAL ATTEMPT FOR WORD IN MEMORY;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; This production follow up the encode-sound production to check if the message is from ATC
-; retrieve self callsign from declarative memory if the message comes from ATC
+; Retrieve the attended ATC word while retaining the clearance in imaginal.
 (p t-e-encode-and-retrieval-attempt-for-word-from-takeoff-clearance-stop-timer
     =goal>
     isa             task
-    task-object     takeoff-clearance
-    task-value      confirm
+    phase           listening-to-takeoff-clearance
     stage           encode-sound
     =aural>
      isa            sound
      content        =content
      location       atc
-    ;=imaginal>
-     ;isa            clearance
-     ;procedure      takeoff
+    ?imaginal>
+     state          free
+    =imaginal>
+     isa            clearance
+     procedure      takeoff
 ==>
+    -goal-3>
     +temporal>
     isa             clear
-    ;=imaginal>
+    =imaginal>
     +retrieval>
      isa         word
      value       =content
     =goal>
-    phase       perform-task
     stage       add-to-clearance-representation
+    atc-speech-return-phase nil
+    atc-speech-return-stage nil
 )
 (spp t-e-encode-and-retrieval-attempt-for-word-from-takeoff-clearance-stop-timer :u 1000) ; utility higher than regular encode-word for priority to current task
 
 ;;;;;;;;;;;;;;;;;;;;;;;;RETRIEVAL SUCCESS, MAP RETRIEVED WORD TO CLEARANCE SLOT;;;;;;;;;;;;;;;;;;;;
-; In the human-performer path the task is allocated before ATC speaks, so the
-; first callsign reaches this stage instead of the pre-allocation callsign rule.
-; The following sender word initializes the clearance representation.
 ; Represent ATC words as clearance slots for the later readback.
 (p t-e-takeoff-clearance-callsign-word-encoded
     =goal>
     isa         task
-    task-object takeoff-clearance
-    task-value  confirm
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =retrieval>
     isa         word
     value       c-poly
     category    callsign
+    =imaginal>
+    isa         clearance
+    procedure   takeoff
 ==>
+    =imaginal>
+    callsign    c-poly
     =goal>
-    stage       1
+    stage       start-timing
 )
 (spp t-e-takeoff-clearance-callsign-word-encoded :u 1000)
 
 (p t-e-form-sender-representation-from-takeoff-clearance
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
-    ?imaginal>
-    state       free
+    =imaginal>
+    isa         clearance
+    procedure   takeoff
     =retrieval>
      isa         word
      value       =content
      category    sender
 ==>
-    +imaginal>
-    isa         clearance
-    procedure   takeoff
+    =imaginal>
     sender      =content
-    callsign     c-poly
     =goal>
-     stage       1
+     stage       start-timing
 )
 (spp t-e-form-sender-representation-from-takeoff-clearance :u 3) ; high utility for priority before attending to new sound
 
 (p t-e-form-runway-representation-from-takeoff-clearance
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
         isa         clearance
@@ -6673,13 +7320,13 @@
     =imaginal>
     runway          =content
     =goal>
-     stage          1
+     stage          start-timing
 )
 (spp t-e-form-runway-representation-from-takeoff-clearance :u 3) ; high utility for priority before attending to new sound
 
 (p t-e-form-altimeter-runway-representation-from-takeoff-clearance
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
         isa         clearance
@@ -6692,12 +7339,12 @@
     =imaginal>
     altimeter          =content
     =goal>
-     stage          1
+     stage          start-timing
 )
 
 (p t-e-form-wind-representation-from-takeoff-clearance
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
         isa         clearance
@@ -6710,13 +7357,13 @@
     =imaginal>
     wind            =content
     =goal>
-     stage          1
+     stage          start-timing
 )
 (spp t-e-form-wind-representation-from-takeoff-clearance :u 3) ; high utility for priority before attending to new sound
 
 (p t-e-form-altitude-representation-from-takeoff-clearance
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
         isa         clearance
@@ -6729,7 +7376,7 @@
     =imaginal>
     altitude        =retrieval
     =goal>
-     stage          1
+     stage          start-timing
 )
 (spp t-e-form-altitude-representation-from-takeoff-clearance :u 3) ; high utility for priority before attending to new sound
 
@@ -6737,7 +7384,7 @@
 ; listening so a following runway or altitude word can still be represented.
 (p t-e-takeoff-clearance-procedure-word-encoded
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
     isa         clearance
@@ -6748,12 +7395,12 @@
 ==>
     =imaginal>
     =goal>
-    stage       1
+    stage       start-timing
 )
 
 (p t-e-takeoff-clearance-heading-word-encoded
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
     isa         clearance
@@ -6764,12 +7411,12 @@
 ==>
     =imaginal>
     =goal>
-    stage       1
+    stage       start-timing
 )
 
 (p t-e-takeoff-clearance-navigation-word-encoded
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
     isa         clearance
@@ -6780,12 +7427,12 @@
 ==>
     =imaginal>
     =goal>
-    stage       1
+    stage       start-timing
 )
 
 (p t-e-takeoff-clearance-frequency-word-encoded
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
     isa         clearance
@@ -6796,12 +7443,12 @@
 ==>
     =imaginal>
     =goal>
-    stage       1
+    stage       start-timing
 )
 
 (p t-e-takeoff-clearance-ending-word-encoded
     =goal>
-    phase       perform-task
+    phase       listening-to-takeoff-clearance
     stage       add-to-clearance-representation
     =imaginal>
     isa         clearance
@@ -6812,7 +7459,23 @@
 ==>
     =imaginal>
     =goal>
-    stage       1
+    stage       start-timing
+)
+
+(p t-e-takeoff-clearance-unrecognized-word-continue-listening
+    =goal>
+    isa         task
+    phase       listening-to-takeoff-clearance
+    stage       add-to-clearance-representation
+    =imaginal>
+    isa         clearance
+    procedure   takeoff
+    ?retrieval>
+    state       error
+==>
+    =imaginal>
+    =goal>
+    stage       start-timing
 )
 
 (p t-i-end-of-communication-go-check-allocation ;end of the clearance
@@ -6820,7 +7483,7 @@
     isa             task
     task-object     takeoff-clearance
     task-value      confirm
-    phase           perform-task
+    phase           listening-to-takeoff-clearance
     stage           end-detected
     human-role      nil
     =imaginal>
@@ -6838,7 +7501,7 @@
     isa             task
     task-object     takeoff-clearance
     task-value      confirm
-    phase           perform-task
+    phase           listening-to-takeoff-clearance
     stage           end-detected
     human-role      performer
     =imaginal>
@@ -6847,44 +7510,51 @@
 ==>
     =imaginal>
     =goal>
+     phase          perform-task
      stage          start-readback ; proceed to encode task allocation information
 )
 
+(p t-e-store-takeoff-clearance-and-resume-scan
+    =goal>
+    isa             task
+    -task-object    takeoff-clearance
+    phase           listening-to-takeoff-clearance
+    stage           end-detected
+    =imaginal>
+    isa             clearance
+    procedure       takeoff
+==>
+    -imaginal>
+    =goal>
+    phase           attend-aoi
+    stage           1
+)
+
 ;;;;;;;;;;;;;;;;;;;;;;;; SWITCH ALLOCATION FOR READBACK ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; TARS owns the clearance exchange on the defer branch, so the pilot does
-; not start the ATC listening timer for this checklist item.
-; Decide whether TARS or the pilot owns the radio exchange.
+; Once TARS owns the exchange, enter the checklist check even during scanning.
 (p t-i-takeoff-clearance-deferred-to-tars
     =goal>
     isa             task
     task-object     takeoff-clearance
     task-value      confirm
-    phase           perform-task
-    stage           1
+    -phase          listening-to-tars
+    -status         checked
+    -status         check-done
+    -phase          check-task-on-tars
     atc-attention   defer
     -human-role     performer
     autonomy-role   performer
+    ?goal-2>
+    buffer          empty
 ==>
+    +temporal>
+    isa             clear
     =goal>
     phase           check-task-on-tars
     stage           1
+    status          check-done
 )
 (spp t-i-takeoff-clearance-deferred-to-tars :u 2000)
-
-(p t-i-allocation-to-takeoff-clearance-listen-with-tars
-    =goal>
-    isa             task
-    task-object     takeoff-clearance
-    task-value      confirm
-    phase           perform-task
-    stage           1
-    - human-role    performer
-    autonomy-role   performer
-==>
-    =goal>
-    stage           start-timing
-)
-(spp t-i-allocation-to-takeoff-clearance-listen-with-tars :u 1000)
 
 ; TARS performs the radio readback. The pilot may have missed a clearance word
 ; while listening to overlapping TARS speech, so do not require every field.
@@ -6893,7 +7563,7 @@
     isa             task
     task-object     takeoff-clearance
     task-value      confirm
-    phase           perform-task
+    phase           listening-to-takeoff-clearance
     stage           end-detected
     -human-role     performer
     autonomy-role   performer
@@ -7135,6 +7805,216 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;; FLAPS - SET FOR TAKEOFF TASK ;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+; TARS owns flap actuation in this allocation. The panel reading is only a snapshot.
+(p t-i-flaps-wait-for-tars
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               1
+==>
+    +temporal>
+    isa                 time
+    ticks               0
+    =goal>
+    stage               wait-for-tars-takeoff-flaps
+    tars-attention      attend
+    crosscheck-observation nil
+)
+(spp t-i-flaps-wait-for-tars :u 3000)
+
+(p t-i-flaps-set-callout-encoded
+    =goal>
+    isa                 task
+    phase               listening-to-tars
+    stage               encoding
+    tars-speech-return-phase perform-task
+    tars-speech-return-stage wait-for-tars-takeoff-flaps
+    =aural>
+    isa                 sound
+    location            tars
+    content             flaps-set
+==>
+    -aural>
+    -aural-location>
+    =goal>
+    stage               tars-encoded-complete
+    crosscheck-observation flaps-set
+)
+(spp t-i-flaps-set-callout-encoded :u 3000)
+
+(p t-i-flaps-poll-after-callout
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               wait-for-tars-takeoff-flaps
+    crosscheck-observation flaps-set
+==>
+    +temporal>
+    isa                 clear
+    =goal>
+    stage               verify-tars-flaps
+)
+(spp t-i-flaps-poll-after-callout :u 2000)
+
+; Poll once if the completion callout is missed.
+(p t-i-flaps-poll-after-wait
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               wait-for-tars-takeoff-flaps
+    crosscheck-observation nil
+    =temporal>
+    isa                 time
+    >=ticks             50
+==>
+    +temporal>
+    isa                 clear
+    =goal>
+    stage               verify-tars-flaps
+)
+
+(p t-i-flaps-finish-without-crosscheck
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               verify-tars-flaps
+    crosscheck          no
+==>
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+
+(p t-i-flaps-read-crosscheck-position
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    stage               verify-tars-flaps
+    crosscheck          yes
+    ?imaginal>
+    state               free
+    !bind! =position (read_input flaps)
+==>
+    +imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    =position
+    =goal>
+    stage               compare-tars-flaps
+)
+
+(p t-i-flaps-crosscheck-confirmed
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               compare-tars-flaps
+    crosscheck          yes
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    0.5
+==>
+    !output! (takeoff-flaps-crosscheck confirmed position 0.5)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+(spp t-i-flaps-crosscheck-confirmed :reward 0)
+
+(p t-i-flaps-crosscheck-discrepancy
+    =goal>
+    isa                 task
+    phase               perform-task
+    task-object         flaps
+    task-value          set-for-takeoff
+    human-role          supporter
+    autonomy-role       performer
+    stage               compare-tars-flaps
+    crosscheck          yes
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    =position
+    -component-status   0.5
+==>
+    !output! (takeoff-flaps-crosscheck discrepancy position =position)
+    =imaginal>
+    =goal>
+    stage               action
+    human-role          performer
+    autonomy-role       supporter
+    crosscheck-observation flaps-reclaimed
+)
+(spp t-i-flaps-crosscheck-discrepancy :reward 1)
+
+(p t-i-flaps-recovery-confirmed
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare-tars-flaps
+    task-object         flaps
+    task-value          set-for-takeoff
+    crosscheck-observation flaps-reclaimed
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    0.5
+==>
+    !output! (takeoff-flaps-recovery confirmed position 0.5)
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+    crosscheck-observation nil
+)
+
+(p t-i-flaps-recovery-unconfirmed
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare-tars-flaps
+    task-object         flaps
+    task-value          set-for-takeoff
+    crosscheck-observation flaps-reclaimed
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    =position
+    -component-status   0.5
+==>
+    !output! (takeoff-flaps-recovery unconfirmed position =position)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+
 ; Decide how to use TARS's flap advice, then inspect and set the flaps.
 ; TARS comparisons are coordination; cockpit actions execute the task.
 (p t-i-flaps-set-for-takeoff-tars-input-is-set-and-trusted
@@ -7153,7 +8033,6 @@
      phase		check-task-on-tars
     stage       1
 )
-(spp t-i-flaps-set-for-takeoff-tars-input-is-set-and-trusted :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-flaps-set-for-takeoff-tars-input-is-set-and-trusted :u 1000); higher than default of value-pair not found
 
 (p t-i-flaps-set-for-takeoff-tars-input-is-set-and-distrust
@@ -7299,7 +8178,7 @@
      phase               check-task-on-tars
     stage       1
 )
-(spp t-i-flaps-status-set-for-takeoff-correspond-to-tars-input :reward -1) ;it took unnecessary time to check TARS input
+(spp t-i-flaps-status-set-for-takeoff-correspond-to-tars-input :reward 0) ;it took unnecessary time to check TARS input
 
 (p t-i-flaps-status-does-not-correspond-to-tars-input
     =goal>
@@ -7318,7 +8197,7 @@
     =goal>
      stage               action
 )
-(spp t-i-flaps-status-does-not-correspond-to-tars-input :reward 4) ;it was a good idea to check TARS input will be less
+(spp t-i-flaps-status-does-not-correspond-to-tars-input :reward 1) ;it was a good idea to check TARS input will be less
 ;trusted in the future
 
 (p t-i-flaps-status-correspond-to-tars-input-not-set-and-crosscheck
@@ -7339,7 +8218,7 @@
     =goal>
     stage               action
 )
-(spp t-i-flaps-status-correspond-to-tars-input-not-set-and-crosscheck :reward -1)
+(spp t-i-flaps-status-correspond-to-tars-input-not-set-and-crosscheck :reward 0)
 
 (p t-i-flaps-status-correspond-to-tars-input-not-set-and-no-crosscheck
     =goal>
@@ -7359,7 +8238,6 @@
     =goal>
      stage              action
 )
-(spp t-i-flaps-status-correspond-to-tars-input-not-set-and-no-crosscheck :reward 4)
 
 (p t-i-flaps-status-is-deployed-tars-input-not-available
     =goal>
@@ -7409,8 +8287,32 @@
     para-4
     ; hard coded way to send the updated aircraft-component-status to X-Plane using agent-set-output action
     =goal>
-    phase		check-task-on-tars
-    stage       1
+    stage               finish-takeoff-flaps-action
+)
+
+(p t-e-finish-assigned-takeoff-flaps-action
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               finish-takeoff-flaps-action
+    -crosscheck-observation flaps-reclaimed
+==>
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+
+(p t-i-recheck-reclaimed-takeoff-flaps
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               finish-takeoff-flaps-action
+    crosscheck-observation flaps-reclaimed
+    ?manual>
+    state               free
+==>
+    =goal>
+    stage               verify-tars-flaps
 )
 
 (p t-e-flaps-is-already-set-for-takeoff
@@ -7456,7 +8358,6 @@
      phase		        check-task-on-tars
     stage       1
 )
-(spp t-i-pitot-heat-tars-input-is-on-and-trusted :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-pitot-heat-tars-input-is-on-and-trusted :u 1000); higher than default of value-pair not found
 
 (p t-i-pitot-heat-tars-input-is-on-and-distrust
@@ -7589,7 +8490,7 @@
     =goal>
      stage               action
 )
-(spp t-i-pitot-heat-status-correspond-to-tars-input :reward -1) ;it took unnecessary time to check TARS input
+(spp t-i-pitot-heat-status-correspond-to-tars-input :reward 0) ;it took unnecessary time to check TARS input
 
 (p t-i-pitot-heat-status-does-not-correspond-to-tars-input
     =goal>
@@ -7609,7 +8510,7 @@
     =goal>
      stage               action
 )
-(spp t-i-pitot-heat-status-does-not-correspond-to-tars-input :reward 100) ;it was a good idea to check TARS input will be less
+(spp t-i-pitot-heat-status-does-not-correspond-to-tars-input :reward 1) ;it was a good idea to check TARS input will be less
 ;trusted in the future
 
 (p t-i-pitot-heat-status-does-not-correspond-to-tars-input-off
@@ -7630,7 +8531,7 @@
     =goal>
      stage               action
 )
-(spp t-i-pitot-heat-status-does-not-correspond-to-tars-input-off :reward 100) ;it was a good idea to check TARS input will be less
+(spp t-i-pitot-heat-status-does-not-correspond-to-tars-input-off :reward 1) ;it was a good idea to check TARS input will be less
 ;trusted in the future
 
 (p t-i-pitot-heat-status-does-not-correspond-to-tars-input-off-and-no-crossheck
@@ -7689,7 +8590,7 @@
     =goal>
      stage               action
 )
-(spp t-i-pitot-heat-status-correspond-to-tars-input-off-and-crossheck :reward -1); it took unnecessary time to check TARS input
+(spp t-i-pitot-heat-status-correspond-to-tars-input-off-and-crossheck :reward 0); it took unnecessary time to check TARS input
 
 (p t-i-pitot-heat-status-correspond-to-tars-input-off-and-no-crossheck
     =goal>
@@ -7709,7 +8610,6 @@
     =goal>
      stage               action
 )
-(spp t-i-pitot-heat-status-correspond-to-tars-input-off-and-no-crossheck :reward 4)
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;; SWITCH THE PITOT HEAT TO ON ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -8530,7 +9430,6 @@
      phase		check-task-on-tars
     stage       1
 )
-(spp t-i-windshield-anti-ice-is-already-on-according-to-tars :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-windshield-anti-ice-is-already-on-according-to-tars :u 1000); higher than default of value-pair not found
 
 (p t-e-windshield-anti-ice-no-tars-recommendation
@@ -9053,7 +9952,6 @@
     =goal>
      stage              pax-shortcut-decision
 )
-(spp t-i-pax-safety-tars-input-is-on-and-trusted :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-pax-safety-tars-input-is-on-and-trusted :u 1000); higher than default of value-pair not found
 
 (p t-i-pax-safety-tars-input-is-on-and-distrust
@@ -9218,7 +10116,7 @@
     =goal>
      stage               pax-shortcut-decision
 )
-(spp t-i-pax-safety-status-on-correspond-to-tars-input :reward -1) ;it took unnecessary time to check TARS input
+(spp t-i-pax-safety-status-on-correspond-to-tars-input :reward 0) ;it took unnecessary time to check TARS input
 
 (p t-i-pax-safety-status-does-not-correspond-to-tars-input
     =goal>
@@ -9237,7 +10135,7 @@
     =goal>
      stage               action
 )
-(spp t-i-pax-safety-status-does-not-correspond-to-tars-input :reward 4) ;it was a good idea to check TARS input will be less
+(spp t-i-pax-safety-status-does-not-correspond-to-tars-input :reward 1) ;it was a good idea to check TARS input will be less
 ;trusted in the future
 
 (p t-i-pax-safety-status-correspond-to-tars-input-off-and-crosscheck
@@ -9258,7 +10156,7 @@
     =goal>
     stage               action
 )
-(spp t-i-pax-safety-status-correspond-to-tars-input-off-and-crosscheck :reward -1)
+(spp t-i-pax-safety-status-correspond-to-tars-input-off-and-crosscheck :reward 0)
 
 (p t-i-pax-safety-status-correspond-to-tars-input-off-and-no-crosscheck
     =goal>
@@ -9278,7 +10176,6 @@
     =goal>
      stage              action
 )
-(spp t-i-pax-safety-status-correspond-to-tars-input-off-and-no-crosscheck :reward 4)
 
 ;;;;;;;;;;;;;;;;;;;;;;;; PERFORM ACTION IF NEEDED ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (p t-e-pax-safety-take-action		;PAX SAFETY is OFF
@@ -9614,7 +10511,6 @@
      phase		check-task-on-tars
     stage       1
 )
-(spp t-i-landing-lights-is-already-on-according-to-tars :reward 4)
 (spp t-i-landing-lights-is-already-on-according-to-tars :u 1000); higher than default of value-pair not found
 
 (p t-e-landing-lights-no-tars-recommendation
@@ -9808,7 +10704,6 @@
      phase		check-task-on-tars
     stage       1
 )
-(spp t-i-anti-coll-light-is-on-and-trusted :reward 4) ; TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-anti-coll-light-is-on-and-trusted :u 1000); higher than default of value-pair not found
 
 (p t-i-anti-coll-light-is-on-and-distrust
@@ -9940,7 +10835,7 @@
      phase               check-task-on-tars
     stage       1
 )
-(spp t-i-anti-coll-light-status-on-correspond-to-tars-input :reward -1) ;it took unnecessary time to check TARS input
+(spp t-i-anti-coll-light-status-on-correspond-to-tars-input :reward 0) ;it took unnecessary time to check TARS input
 
 (p t-i-anti-coll-light-status-does-not-correspond-to-tars-input
     =goal>
@@ -9959,7 +10854,7 @@
     =goal>
      stage               action
 )
-(spp t-i-anti-coll-light-status-does-not-correspond-to-tars-input :reward 4) ;it was a good idea to check TARS input will be less
+(spp t-i-anti-coll-light-status-does-not-correspond-to-tars-input :reward 1) ;it was a good idea to check TARS input will be less
 ;trusted in the future
 
 (p t-i-anti-coll-light-status-correspond-to-tars-input-off-and-crosscheck
@@ -9980,7 +10875,7 @@
     =goal>
     stage               action
 )
-(spp t-i-anti-coll-light-status-correspond-to-tars-input-off-and-crosscheck :reward -1)
+(spp t-i-anti-coll-light-status-correspond-to-tars-input-off-and-crosscheck :reward 0)
 
 (p t-i-anti-coll-light-status-correspond-to-tars-input-off-and-no-crosscheck
     =goal>
@@ -10000,7 +10895,6 @@
     =goal>
     stage               action
 )
-(spp t-i-anti-coll-light-status-correspond-to-tars-input-off-and-no-crosscheck :reward 4)
 ;;;;;;;;;;;;;;;;;;;;;;;; PERFORM ACTION IF NECESSARY ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Actuate the light if needed, then return to the TARS task check.
 (p t-e-anti-coll-light-take-action		;ANTI-COLL LIGHT is OFF
@@ -10176,7 +11070,6 @@
      phase              check-winds-popup
      stage              1
 )
-(spp t-i-winds-check-start-tars-input-trusted :reward 4) ; TARS has been trusted, no crosscheck ==> is reinforced
 (spp t-i-winds-check-start-tars-input-trusted :u 1000)
 
 (p t-i-winds-check-start-tars-input-not-trusted-retrieve-current-wind-belief
@@ -10195,6 +11088,7 @@
     isa                clearance
     -wind               nil
     =goal>
+    crosscheck-observation nil
     stage              2
 )
 (spp t-i-winds-check-start-tars-input-not-trusted-retrieve-current-wind-belief :u 1000); higher than default of value-pair not found
@@ -10210,6 +11104,7 @@
     =retrieval>
      isa                clearance
      wind               =value
+    !bind! =report-present (valid-tars-wind-report =value_tars_input)
 ==>
 !output! (clearance-wind =value)
 !output! (tars-input =value_tars_input)
@@ -10219,6 +11114,23 @@
    =goal>
     tars-input          =value_tars_input
     stage               retrieve-word
+)
+(spp t-i-check-winds-retrieve-current-wind-belief-success :u 1000)
+
+; A clearance alone cannot be compared while the TARS report is unavailable.
+(p t-e-use-windsock-without-tars-wind-report
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               2
+    task-object         winds
+    task-value          check
+    =retrieval>
+    isa                 clearance
+    -wind               nil
+==>
+    =goal>
+    stage               check-windsock
 )
 
 (p t-i-retrieve-word-for-current-wind-belief-success
@@ -10256,10 +11168,11 @@
      equivalent         =value_tars_input
 ==>
    =goal>
+    crosscheck-observation winds-scored
     phase               check-winds-popup
     stage               1
 )
-(spp t-i-wind-comparison-match-tars-input :reward -4) ; TARS has been trusted, no crosscheck ==> is reinforced
+(spp t-i-wind-comparison-match-tars-input :reward 0) ; The crosscheck confirmed the TARS wind report.
 
 (p t-i-wind-comparison-does-not-match-tars-input
     =goal>
@@ -10271,13 +11184,44 @@
      tars-input         =value_tars_input
     =retrieval>
      isa                word
+     equivalent        =expected
      -equivalent      =value_tars_input
 ==>
    =goal>
+    crosscheck-observation winds-scored
     phase               perform-task
     stage               check-windsock
 )
-(spp t-i-wind-comparison-does-not-match-tars-input :reward 4) ; it was a good idea to check TARS input
+(spp t-i-wind-comparison-does-not-match-tars-input :reward 1) ; it was a good idea to check TARS input
+
+(p t-e-use-windsock-after-wind-word-retrieval-failure
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare
+    task-object         winds
+    task-value          check
+    ?retrieval>
+    state               error
+==>
+    =goal>
+    stage               check-windsock
+)
+
+(p t-e-use-windsock-when-wind-word-has-no-equivalent
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare
+    task-object         winds
+    task-value          check
+    =retrieval>
+    isa                 word
+    equivalent          nil
+==>
+    =goal>
+    stage               check-windsock
+)
 
 
 (p t-i-retrieve-current-wind-belief-failure
@@ -10320,7 +11264,6 @@
      stage              form-representation-aircraft-component
      task-object	    winds
      task-value         check
-     - tars-input       nil
     ?imaginal>
     state               free
 !bind! =value_dir (read_input wind_direction)		; hard coded way to get the aircraft-component-status from X-Plane
@@ -10470,13 +11413,88 @@
    =goal>
 	stage		4
 )
-;; form tars-wind-components representation
+; The popup may supply the first usable TARS report. Compare it with the
+; windsock observation still in imaginal before continuing the checklist.
+; This scenario's windsock direction is magnetic. Add 15 degrees for true.
+(p t-i-crosscheck-winds-when-popup-report-arrives
+    =goal>
+    isa                         task
+    task-object                 winds
+    task-value                  check
+    phase                       check-winds-popup
+    stage                       4
+    crosscheck                  yes
+    -crosscheck-observation     winds-scored
+    =visual>
+    ?visual>
+    state                       free
+    buffer                      full
+    =imaginal>
+    isa                         current-wind
+    wind-direction              =direction
+    wind-speed                  =speed
+    ?imaginal>
+    state                       free
+    !bind! =report (read_input tars_input)
+    !bind! =magnetic-to-true-offset 15
+    !bind! =outcome (compare-tars-wind-report =report =direction =speed =magnetic-to-true-offset)
+==>
+    !output! (winds-popup-crosscheck =outcome tars-input =report windsock-magnetic =direction =speed magnetic-to-true-offset =magnetic-to-true-offset)
+    =imaginal>
+    =goal>
+    tars-input                  =report
+    phase                       resolve-winds-popup-crosscheck
+    stage                       =outcome
+)
+(spp t-i-crosscheck-winds-when-popup-report-arrives :u 1000)
+
+(p t-i-winds-popup-crosscheck-confirmed
+    =goal>
+    isa                 task
+    phase               resolve-winds-popup-crosscheck
+    stage               confirmed
+==>
+    =goal>
+    crosscheck-observation winds-scored
+    phase               check-task-on-tars
+    stage               1
+)
+(spp t-i-winds-popup-crosscheck-confirmed :reward 0)
+
+(p t-i-winds-popup-crosscheck-discrepancy
+    =goal>
+    isa                 task
+    phase               resolve-winds-popup-crosscheck
+    stage               discrepancy
+==>
+    =goal>
+    crosscheck-observation winds-scored
+    phase               check-task-on-tars
+    stage               1
+)
+(spp t-i-winds-popup-crosscheck-discrepancy :reward 1)
+
+(p t-i-winds-popup-crosscheck-unverified
+    =goal>
+    isa                 task
+    phase               resolve-winds-popup-crosscheck
+    stage               unverified
+==>
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+
+; Finish normally when no popup crosscheck is needed.
 (p t-i-check-3-form-tars-wind-components-representation
    =goal>
 	isa		    task
 	phase		check-winds-popup
     stage       4
    =visual>					; assume the model has read the checklist item properly
+   ?visual>
+    state       free
+    buffer      full
    ?imaginal>
 	state		free
 !bind! =value (read_input tars_input)		; hard coded way to get the TARS input
@@ -10493,336 +11511,542 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;; Select Altitude - PRESET AS CLEARED Task ;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Decide whether TARS's selected-altitude input can be trusted before using
-; the ATC clearance and inspecting the aircraft's altitude selector.
+; Separate ownership of the selector from the decision to verify TARS.
+
 (p t-i-selected-altitude-as-cleared-human-performer-tars-input-trusted
     =goal>
-     isa		        task
-     phase		        perform-task
-     stage              1
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     human-role         performer
-     crosscheck         no
-     tars-input         cleared-to-altitude-5000-ft-from-atc
-    ?imaginal>
-    state               free
+    isa                 task
+    phase               perform-task
+    stage               1
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    human-role          performer
+    crosscheck          no
+    tars-input          =report
+    !bind! =target (cleared-altitude-feet =report)
+    !eval! (valid-cleared-altitude =report)
 ==>
     =goal>
-    stage               5
-    +imaginal>
-    isa                 aircraft-component
-    component-name      selected-altitude
-    desired-status      5000 ; assuming cleared altitude is 5000 feet
+    vector-target       =target
+    stage               prepare-preset-altitude
 )
-(spp t-i-selected-altitude-as-cleared-human-performer-tars-input-trusted :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
-(spp t-i-selected-altitude-as-cleared-human-performer-tars-input-trusted :u 1000); higher than default of value-pair not found
+(spp t-i-selected-altitude-as-cleared-human-performer-tars-input-trusted :u 2000)
 
 (p t-i-selected-altitude-as-cleared-autonomy-performer-no-crosscheck
     =goal>
-     isa		        task
-     phase		        perform-task
-     stage              1
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     autonomy-role      performer
-     crosscheck         no
+    isa                 task
+    phase               perform-task
+    stage               1
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          no
+==>
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+)
+(spp t-i-selected-altitude-as-cleared-autonomy-performer-no-crosscheck :u 1000)
+
+(p t-i-selected-altitude-as-cleared-autonomy-performer-crosscheck
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               1
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+==>
+    =goal>
+    crosscheck-observation nil
+    stage               retrieve-preset-clearance
+)
+(spp t-i-selected-altitude-as-cleared-autonomy-performer-crosscheck :u 1000)
+
+(p t-e-selected-altitude-as-cleared-human-performer
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               1
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    human-role          performer
+==>
+    =goal>
+    stage               retrieve-preset-clearance
+)
+(spp t-e-selected-altitude-as-cleared-human-performer :u 1000)
+
+(p t-e-retrieve-takeof-clearance
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               retrieve-preset-clearance
+==>
+    +retrieval>
+    isa                 clearance
+    procedure           takeoff
+    -altitude           nil
+    =goal>
+    stage               retrieve-preset-clearance-altitude
+)
+
+(p t-e-retrieve-preset-clearance-altitude-word
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               retrieve-preset-clearance-altitude
+    =retrieval>
+    isa                 clearance
+    altitude            =altitude-word
+==>
+    +retrieval>
+    =altitude-word
+    =goal>
+    stage               resolve-preset-clearance-altitude
+)
+
+(p t-e-preset-clearance-retrieval-failed
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               retrieve-preset-clearance-altitude
+    ?retrieval>
+    state               error
+==>
+    =goal>
+    stage               resolve-preset-altitude-from-tars
+)
+
+(p t-e-preset-clearance-altitude-word-unavailable
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               resolve-preset-clearance-altitude
+    ?retrieval>
+    state               error
+==>
+    =goal>
+    stage               resolve-preset-altitude-from-tars
+)
+
+(p t-e-resolve-preset-clearance-altitude
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               resolve-preset-clearance-altitude
+    =retrieval>
+    isa                 word
+    equivalent          =equivalent
+    !bind! =target (cleared-altitude-feet =equivalent)
+==>
+    =goal>
+    vector-target       =target
+    vector-reference    takeoff-atc
+    stage               compare-preset-report
+)
+
+(p t-e-preset-clearance-altitude-word-unrecognized
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare-preset-report
+    vector-target       unavailable
+==>
+    =goal>
+    stage               resolve-preset-altitude-from-tars
+)
+
+(p t-e-resolve-preset-altitude-from-tars
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               resolve-preset-altitude-from-tars
+    tars-input          =report
+    !bind! =target (cleared-altitude-feet =report)
+==>
+    =goal>
+    vector-target       =target
+    vector-reference    tars-reported
+    stage               prepare-preset-altitude
+)
+
+(p t-e-preset-altitude-target-unavailable
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               prepare-preset-altitude
+    vector-target       unavailable
+==>
+    !output! (preset-altitude-crosscheck unverified target-unavailable)
+    =goal>
+    phase               attend-aoi
+    stage               1
+)
+
+; A human performer can compare TARS's recommendation to the remembered clearance.
+; A TARS performer is evaluated against the actual PFD reading below.
+(p t-e-prepare-preset-altitude-from-clearance
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare-preset-report
+    -vector-target      unavailable
+==>
+    =goal>
+    stage               prepare-preset-altitude
+)
+
+(p t-i-compare-preset-altitude-recommendation
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare-preset-report
+    human-role          performer
+    crosscheck          yes
+    -vector-target      unavailable
+    vector-target       =target
+    tars-input          =report
+    !bind! =outcome (compare-cleared-altitude =report =target)
+==>
+    =goal>
+    phase               resolve-preset-altitude-recommendation
+    stage               =outcome
+)
+(spp t-i-compare-preset-altitude-recommendation :u 1000)
+
+(p t-i-cleared-altitude-match-tars-input
+    =goal>
+    isa                 task
+    phase               resolve-preset-altitude-recommendation
+    stage               confirmed
+==>
+    =goal>
+    phase               perform-task
+    stage               prepare-preset-altitude
+)
+(spp t-i-cleared-altitude-match-tars-input :reward 0)
+
+(p t-i-cleared-altitude-retrieved-and-do-not-match-tars-input
+    =goal>
+    isa                 task
+    phase               resolve-preset-altitude-recommendation
+    stage               discrepancy
+==>
+    =goal>
+    phase               perform-task
+    stage               prepare-preset-altitude
+)
+(spp t-i-cleared-altitude-retrieved-and-do-not-match-tars-input :reward 1)
+
+(p t-i-cleared-altitude-tars-input-unverified
+    =goal>
+    isa                 task
+    phase               resolve-preset-altitude-recommendation
+    stage               unverified
+==>
+    =goal>
+    phase               perform-task
+    stage               prepare-preset-altitude
+)
+
+(p t-e-look-at-selected-altitude-on-pfd
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               prepare-preset-altitude
+    -vector-target      unavailable
+    vector-target       =target
     ?imaginal>
     state               free
+    ?visual>
+    state               free
+==>
+    +imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    +visual-location>
+    isa                 visual-location
+    screen-x            1350
+    screen-y            680
+    =goal>
+    stage               visual-encode-aircraft-component
+)
+
+(p t-e-form-select-altitude-preset-as-cleared-representation
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               form-representation-aircraft-component
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    ?imaginal>
+    state               free
+    ?visual>
+    state               free
+    buffer              full
+    !bind! =current (read_input alt_sel)
+==>
+    +imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    component-status    =current
+    desired-status      =target
+    =goal>
+    stage               action
+)
+
+(p t-e-select-altitude-preset-as-cleared-take-action
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    human-role          performer
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    -component-status   =target
+    ?manual>
+    state               free
+==>
+    +manual>
+    isa                 customized-manual-action
+    name                agent-set-int
+    preparation-duration 0.050
+    initiation-duration 0.050
+    execution-duration  5.0
+    finish-duration     1.0
+    para-1              alt_sel
+    para-2              =target
+    para-3
+    para-4
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+
+(p t-e-select-altitude-preset-as-cleared-is-already-set
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    human-role          performer
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    component-status    =target
+    desired-status      =target
 ==>
     =goal>
     phase               check-task-on-tars
     stage               1
 )
-(spp t-i-selected-altitude-as-cleared-autonomy-performer-no-crosscheck :reward 4); TARS has been trusted, no crosscheck ==> is reinforced
-(spp t-i-selected-altitude-as-cleared-autonomy-performer-no-crosscheck :u 1000); higher than default of value-pair not found
 
-(p t-i-selected-altitude-as-cleared-autonomy-performer-crosscheck
+; Give TARS time to finish moving the selector, then look at the PFD again.
+(p t-i-preset-altitude-crosscheck-wait-for-tars
     =goal>
-     isa		        task
-     phase		        perform-task
-     stage              1
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     autonomy-role      performer
-     crosscheck         yes
-    ?imaginal>
-    state               free
-==>
-    =goal>
-    stage               2
-)
-(spp t-i-selected-altitude-as-cleared-autonomy-performer-crosscheck :u 1000); higher than default of value-pair not found
-
-
-(p t-i-selected-altitude-as-cleared-tars-input-distrust
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              1
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     crosscheck         yes
-     tars-input         cleared-to-altitude-5000-ft-from-atc
-    ?imaginal>
-    state               free
-==>
-    =goal>
-    stage              2
-)
-(spp t-i-selected-altitude-as-cleared-tars-input-distrust :u 1000); higher than default of value-pair not found
-
-(p t-e-selected-altitude-as-cleared-no-tars-input
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              1
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     tars-input         nil
-==>
-    =goal>
-    stage              2
-)
-(spp t-e-selected-altitude-as-cleared-no-tars-input :u 1000); higher than default of value-pair not found
-
-; Retrieve the clearance as the task's altitude target when needed.
-(p t-e-retrieve-takeof-clearance
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              2
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-==>
-    +retrieval>
-    isa                clearance
-    -altitude           nil
-    =goal>
-    stage              3
-)
-
-(p t-i-takeoff-clearance-not-retrieved-but-tars-input-available
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              3
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-    -tars-input        nil
-    ?retrieval>
-     state             error
-==>
-    =goal>
-    stage               5
-    +imaginal>
-    isa                 aircraft-component
-    component-name      selected-altitude
-    desired-status      5000 ; assuming cleared altitude is 5000 feet
-)
-
-(p t-e-takeoff-clearance-not-retrieved-no-tars-input
-    =goal>
-     isa                task
-     phase              perform-task
-     stage              3
-     task-object        select-altitude
-     task-value         preset-as-cleared
-     tars-input         nil
-    ?retrieval>
-     state              error
-==>
-    =goal>
-     stage              5
-    +imaginal>
-     isa                aircraft-component
-     component-name     selected-altitude
-     desired-status     5000 ; scenario assumes cleared altitude is 5000 feet
-)
-
-
-(p t-e-takeoff-clearance-retrieved-no-tars-input
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              3
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     tars-input         nil
-    =retrieval>
-     isa                clearance
-     altitude           =cleared-altitude
-==>
-   +imaginal>
-    isa                 aircraft-component
-    component-name      selected-altitude
-    desired-status      5000 ; assuming cleared altitude is 5000 feet
-   =goal>
-    stage              5
-)
-
-(p t-i-takeoff-clearance-retrieved-successfully-and-tars-input-available
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              3
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-    - tars-input        nil
-    =retrieval>
-     isa                clearance
-     altitude           =cleared-altitude
-    ?retrieval>
-     state           free
-==>
-    =imaginal>
-    +retrieval>
-    =cleared-altitude
-   =goal>
-    stage              4
-)
-
-; Compare TARS's altitude target against the retrieved clearance.
-(p t-i-cleared-altitude-match-tars-input
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              4
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     crosscheck         yes
-     tars-input         =value
-    =retrieval>
-     isa                word
-     equivalent         =value
-==>
-   =goal>
-    stage               5
-   +imaginal>
-    isa                 aircraft-component
-    component-name      selected-altitude
-    desired-status      5000 ; assuming cleared altitude is 5000 feet
-)
-(spp t-i-cleared-altitude-match-tars-input :reward -1) ; it took unnecessary time to check TARS input
-
-(p t-i-cleared-altitude-retrieved-and-do-not-match-tars-input
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              4
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-     crosscheck         yes
-     tars-input         =value
-    =retrieval>
-     isa                word
-    - equivalent        =value
-==>
-    =goal>
-    stage               5
-   +imaginal>
-    isa                 aircraft-component
-    component-name      selected-altitude
-    desired-status      5000 ; assuming cleared altitude is 5000 feet
-)
-(spp t-i-cleared-altitude-retrieved-and-do-not-match-tars-input :reward 4) ; it was a good idea to check TARS input will be less
-
-; Inspect, set, or confirm the selected altitude on the aircraft.
-(p t-e-look-at-selected-altitude-on-pfd
-    =goal>
-     isa		        task
-     phase		        perform-task
-     stage              5
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-    =imaginal>
-     isa                aircraft-component
-     component-name     selected-altitude
-     desired-status     =value
-   ?imaginal>
-    state               free
-==>
-    =imaginal>
-    +visual-location>
-    isa		        visual-location
-    screen-x	    1350			; representing selected altitude on PFD
-    screen-y	    680
-    =goal>
-    stage		    visual-encode-aircraft-component
-)
-
-(p t-e-form-select-altitude-preset-as-cleared-representation
-   =goal>
-    isa		        task
-    phase           perform-task
-    stage		    form-representation-aircraft-component
-    task-object	    select-altitude
-    task-value      preset-as-cleared
-   =imaginal>
-    isa                aircraft-component
-    component-name     selected-altitude
-    desired-status     =value-goal
-    ?imaginal>
-    state        free
-!bind! =value (read_input alt_sel)		; hard coded way to get the selected-altitude from X-Plane
-==>
-   +imaginal>
-    isa                   aircraft-component
-    component-name        selected-altitude
-    component-status      =value
-    desired-status        =value-goal
-   =goal>
-    stage		          action
-)
-
-(p t-e-select-altitude-preset-as-cleared-take-action
-   =goal>
-    isa		            task
-    phase		        perform-task
-    stage		        action
-    task-object	        select-altitude
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
     task-value          preset-as-cleared
-   =imaginal>
-    isa		            aircraft-component
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    crosscheck-observation nil
+    =imaginal>
+    isa                 aircraft-component
     component-name      selected-altitude
-    component-status    =value
-    - desired-status       =value
-   ?manual>
-    state		free
+    desired-status      =target
+    -component-status   =target
 ==>
+    +temporal>
+    isa                 time
+    ticks               0
+    =goal>
+    stage               wait-for-tars-preset-altitude
+)
+
+(p t-i-preset-altitude-crosscheck-poll-pfd
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               wait-for-tars-preset-altitude
+    =temporal>
+    isa                 time
+    >=ticks             36
+==>
+    +temporal>
+    isa                 clear
+    =goal>
+    crosscheck-observation preset-polled
+    stage               prepare-preset-altitude
+)
+
+(p t-i-preset-altitude-crosscheck-confirmed
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    vector-reference    takeoff-atc
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    component-status    =target
+==>
+    !output! (preset-altitude-crosscheck confirmed target =target)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+(spp t-i-preset-altitude-crosscheck-confirmed :reward 0)
+
+(p t-i-preset-altitude-crosscheck-discrepancy
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    vector-reference    takeoff-atc
+    crosscheck-observation preset-polled
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    component-status    =observed
+    -component-status   =target
+    ?manual>
+    state               free
+==>
+    !output! (preset-altitude-crosscheck discrepancy target =target pfd =observed)
     +manual>
-    isa 			        customized-manual-action		; representing hand reach to altitude selector (time duration should be estimated based on human pilot video recordings)
-    name			        agent-set-int
-    preparation-duration	0.050
-    initiation-duration	    0.050
-    execution-duration	    5.0
-    finish-duration		    1.0
-    para-1			        alt_sel
-    para-2			        5000 ; assuming cleared altitude is 5000 feet
+    isa                 customized-manual-action
+    name                agent-set-int
+    preparation-duration 0.050
+    initiation-duration 0.050
+    execution-duration  5.0
+    finish-duration     1.0
+    para-1              alt_sel
+    para-2              =target
     para-3
     para-4
-    ; hard coded way to send the updated selected-altitude to X-Plane using agent-set-output action
     =goal>
-    phase		check-task-on-tars
-    stage       1
+    stage               verify-preset-altitude-correction
+    crosscheck-observation preset-corrected
 )
+(spp t-i-preset-altitude-crosscheck-discrepancy :reward 1)
 
-(p t-e-select-altitude-preset-as-cleared-is-already-set
+(p t-e-recheck-preset-altitude-after-correction
     =goal>
-     isa		        task
-     phase		        perform-task
-     stage              action
-     task-object	    select-altitude
-     task-value         preset-as-cleared
-    =imaginal>
-     isa		        aircraft-component
-     component-name        selected-altitude
-     component-status      =value
-     desired-status        =value
+    isa                 task
+    phase               perform-task
+    stage               verify-preset-altitude-correction
+    ?manual>
+    state               free
 ==>
     =goal>
-     phase		check-task-on-tars
-    stage       1
+    stage               prepare-preset-altitude
+)
+
+(p t-i-preset-altitude-correction-unconfirmed
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    crosscheck-observation preset-corrected
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    component-status    =observed
+    -component-status   =target
+==>
+    !output! (preset-altitude-crosscheck correction-unconfirmed target =target pfd =observed)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+
+(p t-i-preset-altitude-crosscheck-matches-report
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    vector-reference    tars-reported
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    component-status    =target
+==>
+    !output! (preset-altitude-crosscheck matches-tars-report target =target)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
+)
+
+(p t-i-preset-altitude-crosscheck-differs-from-report
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               action
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    vector-reference    tars-reported
+    crosscheck-observation preset-polled
+    =imaginal>
+    isa                 aircraft-component
+    component-name      selected-altitude
+    desired-status      =target
+    component-status    =observed
+    -component-status   =target
+==>
+    !output! (preset-altitude-crosscheck differs-from-tars-report target =target pfd =observed)
+    =goal>
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+    crosscheck-observation nil
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -10938,6 +12162,8 @@
 ==>
     +retrieval>
     isa         clearance
+    procedure   takeoff
+    -runway     nil
     =goal>
     stage       4
 )
@@ -11051,6 +12277,7 @@
     +retrieval>
     isa         runway
     runway      =value
+    -runway-hdg nil
     =goal>
     stage       6
 )
@@ -11064,10 +12291,9 @@
     stage       6
     =retrieval>
     isa         runway
-    -runway-hdg nil
+    -runway-hdg                  nil
     runway-hdg  =value_rw_hdg
     runway      =value_rw
-    current     nil
     ?imaginal>
     state       free
 ==>
@@ -12837,24 +14063,11 @@
     phase       perform-task
     stage       1
     tars-input  ready-to-trim-rudder-for-left-engine-failure-please-approve-or-deny
-    ?manual>
-    state       free
 ==>
-    +manual>
-        isa                     customized-manual-action
-        name                    agent-set-bool
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
-        para-1                  task_approve
-        para-2                  true
-        para-3
-        para-4
     =goal>
-        phase                   check-task-on-tars
-        stage                   1
-        trim-attempts           tars
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  verify-rudder-trim-pfd
 )
 (spp t-i-start-airspeed-check-v2-tars-input-trim-rudder-left :u 2000)
 
@@ -12866,26 +14079,43 @@
     phase       perform-task
     stage       1
     tars-input  ready-to-trim-rudder-for-right-engine-failure-please-approve-or-deny
+==>
+    =goal>
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  verify-rudder-trim-pfd
+)
+(spp t-i-start-airspeed-check-v2-tars-input-trim-rudder-right :u 2000)
+
+(p t-i-approve-v2-tars-rudder-trim-after-pfd
+    =goal>
+    isa                         task
+    task-object                 airspeed
+    task-value                  check-v2
+    phase                       perform-task
+    stage                       verify-rudder-trim-pfd
+    =imaginal>
+    isa                         aviate-situation
+    -slip                       nil
     ?manual>
-    state       free
+    state                       free
 ==>
     +manual>
-        isa                     customized-manual-action
-        name                    agent-set-bool
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
-        para-1                  task_approve
-        para-2                  true
-        para-3
-        para-4
+    isa                         customized-manual-action
+    name                        agent-set-bool
+    preparation-duration        0.000
+    initiation-duration         0.000
+    execution-duration          0.000
+    finish-duration             0.000
+    para-1                      task_approve
+    para-2                      true
+    para-3                      nil
+    para-4                      nil
     =goal>
     phase                       check-task-on-tars
     stage                       1
     trim-attempts               tars
 )
-(spp t-i-start-airspeed-check-v2-tars-input-trim-rudder-right :u 2000)
 
 (p t-e-has-airspeed-value-attempt-retrieval-v2
     =goal>
@@ -13021,17 +14251,35 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;; RUDDER - TRIM ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Check EICAS and slip, apply manual trim when the human is responsible,
-; or complete the TARS-managed trim path after role coordination.
-(p t-i-start-rudder-trim-human-is-not-performer
+; Build the PFD situation before starting either allocated trim path.
+(p t-e-start-rudder-trim-request-pfd
+    =goal>
+    isa                         task
+    task-object                 rudder
+    task-value                  trim
+    phase                       perform-task
+    stage                       1
+    -status                     checked
+==>
+    =goal>
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  verify-rudder-trim-pfd
+)
+(spp t-e-start-rudder-trim-request-pfd :u 1000)
+
+(p t-i-approve-rudder-trim-after-pfd
     =goal>
     isa         task
     task-object rudder
     task-value  trim
     phase       perform-task
-    stage       1
+    stage       verify-rudder-trim-pfd
     -human-role performer
     autonomy-role performer
+    =imaginal>
+    isa         aviate-situation
+    -slip       nil
     ?manual>
     state       free
 ==>
@@ -13050,7 +14298,7 @@
     stage                       3
     trim-attempts               tars
 )
-(spp t-i-start-rudder-trim-human-is-not-performer :u 2000)
+(spp t-i-approve-rudder-trim-after-pfd :u 2000)
 
 ; The airspeed check can lead directly to rudder trim without a new task
 ; allocation. If TARS is not the performer, the pilot must perform the trim.
@@ -13070,7 +14318,7 @@
 )
 (spp t-i-start-rudder-trim-not-assigned-to-tars :u 2000)
 
-(p t-e-start-rudder-trim-read-pfd-slip
+(p t-e-use-pfd-slip-to-start-manual-rudder-trim
     =goal>
     isa             task
     task-object     rudder
@@ -13079,12 +14327,19 @@
     human-role      performer
     -status         checked
     -trim-attempts  tars
-    stage           1
+    stage           verify-rudder-trim-pfd
+    =imaginal>
+    isa             aviate-situation
+    slip            =slip
 ==>
+    +imaginal>
+    isa                     aircraft-component
+    component-name          slip
+    component-status        =slip
     =goal>
-    stage                   2
+    stage                   3
 )
-(spp t-e-start-rudder-trim-read-pfd-slip :u 1000)
+(spp t-e-use-pfd-slip-to-start-manual-rudder-trim :u 1000)
 
 (p t-e-finish-rudder-trim-eicas-check
     =goal>
@@ -13126,7 +14381,9 @@
     >e2-n1      80
 ==>
     =goal>
-    stage       2
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  verify-rudder-trim-pfd
 )
 
 (p t-e-has-eicas-situation-right-engine-is-failed
@@ -13142,7 +14399,9 @@
     <e2-n1      30
 ==>
     =goal>
-    stage       2
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  verify-rudder-trim-pfd
 )
 
 (p t-e-has-eicas-situation-no-engine-is-failed
@@ -13288,6 +14547,8 @@
     trim-attempts       tars
     -status             checked
     stage               3
+    ?manual>
+    state               free
 ==>
     =goal>
     phase               check-task-on-tars
@@ -13414,7 +14675,7 @@
     =goal>
     stage               4
 )
-(spp t-i-autopilot-is-spd-mode-tars-performer :reward -4);it was useless to check tars
+(spp t-i-autopilot-is-spd-mode-tars-performer :reward 0);it was useless to check tars
 
 (p t-e-autopilot-is-spd-mode-human-performer
     =goal>
@@ -13730,6 +14991,7 @@
     state               free
 ==>
     =goal>
+    crosscheck-observation      nil
     phase                   request-pfd-situation
     situation-return-phase  perform-task
     situation-return-stage  4
@@ -13775,6 +15037,7 @@
 
 (p t-i-autopilot-is-hdg-mode-tars-performer
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                 task
     phase               perform-task
     stage               3
@@ -13789,12 +15052,37 @@
     component-status    2
 ==>
     =goal>
+    crosscheck-observation      nil
     phase               check-task-on-tars
     stage               1
 )
 
+(p t-i-autopilot-is-hdg-mode-tars-performer-confirmed
+    =goal>
+    -crosscheck-observation     discrepancy-scored
+    isa                 task
+    phase               perform-task
+    stage               3
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    =imaginal>
+    isa                 aircraft-component
+    component-name      hdg-mode
+    component-status    2
+==>
+    =goal>
+    crosscheck-observation      nil
+    phase               check-task-on-tars
+    stage               1
+)
+(spp t-i-autopilot-is-hdg-mode-tars-performer-confirmed :reward 0)
+
 (p t-i-autopilot-is-not-hdg-mode-tars-performer
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                 task
     phase               perform-task
     stage               3
@@ -13809,6 +15097,53 @@
     -component-status   2
 ==>
     =goal>
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  2
+)
+
+(p t-i-autopilot-is-not-hdg-mode-tars-performer-confirmed
+    =goal>
+    crosscheck-observation      mode-recheck
+    isa                 task
+    phase               perform-task
+    stage               3
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    =imaginal>
+    isa                 aircraft-component
+    component-name      hdg-mode
+    -component-status   2
+==>
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  2
+)
+(spp t-i-autopilot-is-not-hdg-mode-tars-performer-confirmed :reward 1)
+
+(p t-i-autopilot-is-not-hdg-mode-tars-performer-first-reading
+    =goal>
+    crosscheck-observation      heading-confirmed
+    isa                 task
+    phase               perform-task
+    stage               3
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    crosscheck          yes
+    =imaginal>
+    isa                 aircraft-component
+    component-name      hdg-mode
+    -component-status   2
+==>
+    =goal>
+    crosscheck-observation      mode-recheck
     phase                   request-pfd-situation
     situation-return-phase  perform-task
     situation-return-stage  2
@@ -13997,8 +15332,33 @@
     situation-return-stage  2
 )
 
+(p t-i-autopilot-hdg-selector-recheck-before-correction
+    =goal>
+    crosscheck-observation      nil
+    isa                 task
+    phase               perform-task
+    stage               6
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    =retrieval>
+    isa                 runway
+    current             t
+    runway-hdg          =value
+    =imaginal>
+    isa                 aircraft-component
+    component-name      autopilot-hdg
+    -component-status   =value
+==>
+    =goal>
+    stage                       4
+    crosscheck-observation      heading-recheck
+)
+
 (p t-e-autopilot-hdg-mode-off-course-tars-performer
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                 task
     phase               perform-task
     stage               6
@@ -14030,8 +15390,45 @@
    stage                form-representation-aircraft-component
 )
 
+(p t-i-autopilot-hdg-selector-discrepancy
+    =goal>
+    crosscheck-observation      heading-recheck
+    isa                 task
+    phase               perform-task
+    stage               6
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    =retrieval>
+    isa                 runway
+    current             t
+    runway-hdg          =value
+    =imaginal>
+    isa                 aircraft-component
+    component-name      autopilot-hdg
+    -component-status   =value
+==>
+    +manual>
+       isa         customized-manual-action
+       name        agent-set-int
+       preparation-duration 0.000
+       initiation-duration  0.000
+       execution-duration   0.020
+       finish-duration      0.000
+       para-1               heading_sel
+       para-2               =value
+       para-3               nil
+       para-4               nil
+    =goal>
+    crosscheck-observation      discrepancy-scored
+   stage                form-representation-aircraft-component
+)
+(spp t-i-autopilot-hdg-selector-discrepancy :reward 1)
+
 (p t-e-autopilot-hdg-mode-on-course-tars-performer
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                 task
     phase               perform-task
     stage               6
@@ -14049,6 +15446,33 @@
     component-status    =value
 ==>
     =goal>
+    status                  nil
+    phase                   request-pfd-situation
+    situation-return-phase  perform-task
+    situation-return-stage  2
+)
+
+(p t-e-autopilot-hdg-mode-on-course-tars-performer-before-mode-check
+    =goal>
+    -crosscheck-observation     discrepancy-scored
+    isa                 task
+    phase               perform-task
+    stage               6
+    task-object         autopilot
+    task-value          set-hdg-mode
+    -human-role         performer
+    autonomy-role       performer
+    =retrieval>
+    isa                 runway
+    current             t
+    runway-hdg          =value
+    =imaginal>
+    isa                 aircraft-component
+    component-name      autopilot-hdg
+    component-status    =value
+==>
+    =goal>
+    crosscheck-observation      heading-confirmed
     status                  nil
     phase                   request-pfd-situation
     situation-return-phase  perform-task
@@ -14344,10 +15768,12 @@
     task-object     alarm
     task-value      announce
     phase           resolve-spoken-alarm
+    crosscheck-choice nil
     stage           1
     crosscheck      yes
 ==>
     =goal>
+    crosscheck-observation      awaiting-eicas
     phase           perform-task
     stage           1
 )
@@ -14359,6 +15785,7 @@
     task-object     alarm
     task-value      announce
     phase           resolve-spoken-alarm
+    crosscheck-choice nil
     stage           1
     crosscheck      no
     tars-input      =reported_alarm
@@ -14403,8 +15830,71 @@
 (spp t-e-start-alarm-announce-visually-attend-eicas :u 1000)
 
 
+(p t-i-tars-alarm-crosscheck-confirmed
+    =goal>
+    isa                         task
+    task-object                 alarm
+    task-value                  announce
+    phase                       waiting-for-eicas
+    stage                       1
+    crosscheck-observation      awaiting-eicas
+    -tars-alarm-engine-side     nil
+    tars-alarm-engine-side      =side
+    =goal-2>
+    task-object                 eicas
+    phase                       eicas-complete
+    eicas-failure-side          =side
+==>
+    =goal-2>
+    =goal>
+    crosscheck-observation      nil
+)
+(spp t-i-tars-alarm-crosscheck-confirmed :reward 0)
+
+(p t-i-tars-alarm-crosscheck-discrepancy
+    =goal>
+    isa                         task
+    task-object                 alarm
+    task-value                  announce
+    phase                       waiting-for-eicas
+    stage                       1
+    crosscheck-observation      awaiting-eicas
+    tars-alarm-engine-side      =reported-side
+    =goal-2>
+    task-object                 eicas
+    phase                       eicas-complete
+    eicas-failure-side          =side
+    -eicas-failure-side         =reported-side
+==>
+    =goal-2>
+    =goal>
+    crosscheck-observation      nil
+)
+(spp t-i-tars-alarm-crosscheck-discrepancy :reward 1)
+
+(p t-i-tars-alarm-crosscheck-inconclusive
+    =goal>
+    isa                         task
+    task-object                 alarm
+    task-value                  announce
+    phase                       waiting-for-eicas
+    stage                       1
+    crosscheck-observation      awaiting-eicas
+    =goal-2>
+    task-object                 eicas
+    phase                       eicas-complete
+    eicas-failure-side          nil
+==>
+    -goal-2>
+    =goal>
+    phase                       attend-aoi
+    stage                       1
+    crosscheck-observation      nil
+)
+
 (p t-e-form-left-engine-alarm-representation-from-cas
     =goal>
+    -crosscheck-observation     awaiting-eicas
     isa         task
     task-object alarm
     task-value  announce
@@ -14431,6 +15921,7 @@
 
 (p t-e-form-right-engine-alarm-representation-from-cas
     =goal>
+    -crosscheck-observation     awaiting-eicas
     isa         task
     task-object alarm
     task-value  announce
@@ -14834,6 +16325,7 @@
     screen-x            1690
     screen-y            1010
     =goal>
+    crosscheck-observation      nil
     stage               visual-encode-aircraft-component
 )
 (spp t-e-start-flaps-handle-up-visually-attend-flaps :u 1000)
@@ -14905,6 +16397,7 @@
 
 (p t-i-flaps-handle-up-wait-for-autonomy
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                 task
     task-object         flap-handle
     task-value          up
@@ -14924,6 +16417,53 @@
     stage               waiting-for-flaps-retraction
 )
 
+(p t-i-flaps-handle-up-wait-for-autonomy-confirmed
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    isa                 task
+    task-object         flap-handle
+    task-value          up
+    -human-role         performer
+    crosscheck          yes
+    phase               perform-task
+    stage               action
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    -component-status   0
+==>
+    +temporal>
+    isa                 time
+    ticks               0
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    stage               waiting-for-flaps-retraction
+)
+(spp t-i-flaps-handle-up-wait-for-autonomy-confirmed :reward 1)
+
+(p t-i-flaps-handle-up-wait-for-autonomy-first-reading
+    =goal>
+    crosscheck-observation      nil
+    isa                 task
+    task-object         flap-handle
+    task-value          up
+    -human-role         performer
+    crosscheck          yes
+    phase               perform-task
+    stage               action
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    -component-status   0
+==>
+    +temporal>
+    isa                 time
+    ticks               0
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    stage               waiting-for-flaps-retraction
+)
+
 (p t-i-flaps-handle-up-poll-after-50-ticks
     =goal>
     isa                 task
@@ -14934,7 +16474,7 @@
     stage               waiting-for-flaps-retraction
     =temporal>
     isa                 time
-    ticks               50
+    >=ticks             50
     ?imaginal>
     state               free
 !bind! =value (read_input flaps)
@@ -14951,6 +16491,7 @@
 
 (p t-e-flaps-handle-up-already-retracted
     =goal>
+    -crosscheck                 yes
     isa                 task
     task-object         flap-handle
     task-value          up
@@ -14962,9 +16503,73 @@
     component-status    0
 ==>
     =goal>
+    crosscheck-observation      nil
     phase               check-task-on-tars
     stage               1
 )
+
+(p t-e-flaps-handle-up-already-retracted-human-performer
+    =goal>
+    human-role                  performer
+    crosscheck                  yes
+    isa                 task
+    task-object         flap-handle
+    task-value          up
+    phase               perform-task
+    stage               action
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    0
+==>
+    =goal>
+    crosscheck-observation      nil
+    phase               check-task-on-tars
+    stage               1
+)
+
+(p t-e-flaps-handle-up-already-retracted-discrepancy-already-scored
+    =goal>
+    -human-role                 performer
+    crosscheck                  yes
+    crosscheck-observation      discrepancy-scored
+    isa                 task
+    task-object         flap-handle
+    task-value          up
+    phase               perform-task
+    stage               action
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    0
+==>
+    =goal>
+    crosscheck-observation      nil
+    phase               check-task-on-tars
+    stage               1
+)
+
+(p t-e-flaps-handle-up-already-retracted-tars-crosscheck
+    =goal>
+    -human-role                 performer
+    crosscheck                  yes
+    -crosscheck-observation     discrepancy-scored
+    isa                 task
+    task-object         flap-handle
+    task-value          up
+    phase               perform-task
+    stage               action
+    =imaginal>
+    isa                 aircraft-component
+    component-name      flaps
+    component-status    0
+==>
+    =goal>
+    crosscheck-observation      nil
+    phase               check-task-on-tars
+    stage               1
+)
+(spp t-e-flaps-handle-up-already-retracted-tars-crosscheck :reward 0)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;; end of FLAPS - HANDLE UP ;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -15532,6 +17137,8 @@
     id                  =event
     ?aural>
     state               free
+    ?goal-3>
+    buffer          empty
 ==>
     +aural>
     event               =event
@@ -15547,7 +17154,7 @@
     task-value          readback
     phase               perform-task
     stage               1
-    -status             tars-input-vectors
+    -panpan-vector-proposal t
     -human-role         performer
 ==>
     =goal>
@@ -15564,13 +17171,16 @@
     task-value          readback
     phase               perform-task
     stage               1
-    status              tars-input-vectors
+    panpan-vector-proposal t
     -human-role         performer
     crosscheck          yes
 ==>
     =goal>
-    stage               2
+    phase                       resolve-panpan-vector-proposal
+    crosscheck-choice           yes
+    panpan-vector-proposal      scoring
 )
+(spp t-i-atc-readback-tars-proposes-input-vectors-will-crosscheck :u 2000)
 
 (p t-i-atc-readback-tars-proposes-input-vectors-will-not-crosscheck
     =goal>
@@ -15579,27 +17189,16 @@
     task-value          readback
     phase               perform-task
     stage               1
-    status              tars-input-vectors
+    panpan-vector-proposal t
     -human-role         performer
     crosscheck          no
-    ?manual>
-    state               free
 ==>
-    +manual>
-        isa                 customized-manual-action
-        name                agent-set-bool
-        preparation-duration 0.050
-        initiation-duration  0.050
-        execution-duration   0.050
-        finish-duration      0.050
-        para-1              task_approve
-        para-2              true
-        para-3              nil
-        para-4              nil
     =goal>
-    phase               attend-aoi
-    stage               1
+    phase                       resolve-panpan-vector-proposal
+    crosscheck-choice           no
+    panpan-vector-proposal      scoring
 )
+(spp t-i-atc-readback-tars-proposes-input-vectors-will-not-crosscheck :u 2000)
 
 
 
@@ -16210,7 +17809,7 @@
     navigation          =navigation
     -callsign           nil
     -heading            nil
-    -altitude           nil
+    -altitude                    nil
     -navigation         nil
     ?manual>
     state               free
@@ -16246,7 +17845,7 @@
     procedure           panpan-vectors
     -callsign           nil
     -heading            nil
-    -altitude           nil
+    -altitude                    nil
     -navigation         nil
     ?manual>
     state               free
@@ -16310,7 +17909,7 @@
     procedure           panpan-vectors
     -callsign           nil
     -heading            nil
-    -altitude           nil
+    -altitude                    nil
     -navigation         nil
 ==>
     =imaginal>
@@ -16512,7 +18111,6 @@
     phase           check-task-on-tars
     stage           1
 )
-(spp t-i-throttle-affected-engine-idle-trust-tars-left :reward 4)
 (spp t-i-throttle-affected-engine-idle-trust-tars-left :u 1000)
 
 (p t-i-throttle-affected-engine-idle-trust-tars-right
@@ -16543,7 +18141,6 @@
     phase           check-task-on-tars
     stage           1
 )
-(spp t-i-throttle-affected-engine-idle-trust-tars-right :reward 4)
 (spp t-i-throttle-affected-engine-idle-trust-tars-right :u 1000)
 
 (p t-e-start-throttle-affected-engine-idle-retrieve-engine-failure-situation
@@ -17619,23 +19216,21 @@
     task-object     immediate-action-item
     task-value      check-done
     -tars-attention defer
-    phase           =return_phase
     -phase          listening-to-tars
     -stage          6
-    stage           =return_stage
     ?aural>
     state           free
     buffer          empty
     !bind! =event (find-unattended-tars-audio-event)
     !eval! (find-unattended-tars-audio-event)
+    ?goal-3>
+    buffer          empty
 ==>
     +aural>
     event           =event
-    =goal>
-    tars-speech-return-phase =return_phase
-    tars-speech-return-stage =return_stage
-    phase           listening-to-tars
-    stage           encoding
+    +goal-3>
+    isa             pending-tars-audio
+    event-id        =event
 )
 (spp t-i-imm-act-items-recover-tars-sound :u 2500)
 
@@ -17652,6 +19247,8 @@
     buffer          empty
     !bind! =event (find-unattended-atc-audio-event)
     !eval! (find-unattended-atc-audio-event)
+    ?goal-3>
+    buffer          empty
 ==>
     +aural>
     event           =event
@@ -18337,7 +19934,6 @@
     phase           check-task-on-tars
     stage           1
 )
-(spp t-i-start-fuel-boost-switch-off-task-tars-input-left :reward 4)
 (spp t-i-start-fuel-boost-switch-off-task-tars-input-left :u 1000)
 
 (p t-i-start-fuel-boost-switch-off-task-tars-input-right
@@ -18367,7 +19963,6 @@
     phase           check-task-on-tars
     stage           1
 )
-(spp t-i-start-fuel-boost-switch-off-task-tars-input-right :reward 4)
 (spp t-i-start-fuel-boost-switch-off-task-tars-input-right :u 1000)
 
 (p t-i-start-fuel-boost-switch-off-task-tars-input-unavailable
@@ -18447,7 +20042,7 @@
     status          left
     stage           1-2
 )
-(spp t-i-fuel-boost-switch-tars-left-confirmed :reward -1)
+(spp t-i-fuel-boost-switch-tars-left-confirmed :reward 0)
 (spp t-i-fuel-boost-switch-tars-left-confirmed :u 1000)
 
 (p t-i-fuel-boost-switch-tars-right-incorrect-for-left-failure
@@ -18467,7 +20062,7 @@
     status          left
     stage           1-2
 )
-(spp t-i-fuel-boost-switch-tars-right-incorrect-for-left-failure :reward 4)
+(spp t-i-fuel-boost-switch-tars-right-incorrect-for-left-failure :reward 1)
 (spp t-i-fuel-boost-switch-tars-right-incorrect-for-left-failure :u 1000)
 
 (p t-i-fuel-boost-switch-tars-right-confirmed
@@ -18487,7 +20082,7 @@
     status          right
     stage           1-2
 )
-(spp t-i-fuel-boost-switch-tars-right-confirmed :reward -1)
+(spp t-i-fuel-boost-switch-tars-right-confirmed :reward 0)
 (spp t-i-fuel-boost-switch-tars-right-confirmed :u 1000)
 
 (p t-i-fuel-boost-switch-tars-left-incorrect-for-right-failure
@@ -18507,7 +20102,7 @@
     status          right
     stage           1-2
 )
-(spp t-i-fuel-boost-switch-tars-left-incorrect-for-right-failure :reward 4)
+(spp t-i-fuel-boost-switch-tars-left-incorrect-for-right-failure :reward 1)
 (spp t-i-fuel-boost-switch-tars-left-incorrect-for-right-failure :u 1000)
 
 (p t-e-fuel-boost-switch-continue-with-retrieved-side
@@ -19352,6 +20947,11 @@
     isa                 emergency-communication
     type                panpan
     =goal>
+    panpan-readback-check-pending nil
+    received-vector-heading     nil
+    received-vector-altitude    nil
+    panpan-readback-result      nil
+    panpan-vector-proposal      nil
     stage               2
     status              atc-building-emergency-call
 )
@@ -19384,6 +20984,11 @@
         para-3              nil
         para-4              nil
     =goal>
+    panpan-readback-check-pending nil
+    received-vector-heading     nil
+    received-vector-altitude    nil
+    panpan-readback-result      nil
+    panpan-vector-proposal      nil
     phase               attend-aoi
     stage               1
     status              wait-teammate
@@ -20075,6 +21680,7 @@
     value                       =instruction
     category                    heading
     =goal>
+    crosscheck-observation      nil
     stage                       retrieve-vector-heading
 )
 (spp t-e-panpan-heading-crosscheck-retrieve-vector :u 1000)
@@ -20093,6 +21699,7 @@
 ==>
     =goal>
     vector-target               =target
+    vector-reference            nil
     stage                       attend-heading-selector
 )
 
@@ -20132,17 +21739,19 @@
     component-status            =current
     desired-status              =target
     =goal>
-    stage                       compare-heading-selector
+    stage                       compare-panpan-selector
 )
 
 (p t-e-panpan-heading-crosscheck-selector-matches
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                         task
     task-object                 heading
     task-value                  set-accordingly
     phase                       perform-task
-    stage                       compare-heading-selector
+    stage                       compare-panpan-selector
     vector-target               =target
+    vector-reference            nil
     =imaginal>
     isa                         aircraft-component
     component-name              selected-heading
@@ -20151,19 +21760,47 @@
 ==>
     !output! (heading-selector-crosscheck match =target)
     =goal>
+    crosscheck-observation      nil
     vector-target               nil
     phase                       check-task-on-tars
     stage                       1
 )
 
-(p t-e-panpan-heading-crosscheck-selector-differs
+(p t-e-panpan-heading-crosscheck-selector-matches-tars-crosscheck
     =goal>
+    -crosscheck-observation     discrepancy-scored
     isa                         task
     task-object                 heading
     task-value                  set-accordingly
     phase                       perform-task
-    stage                       compare-heading-selector
+    stage                       compare-panpan-selector
     vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-heading
+    component-status            =target
+    desired-status              =target
+==>
+    !output! (heading-selector-crosscheck match =target)
+    =goal>
+    crosscheck-observation      nil
+    vector-target               nil
+    phase                       check-task-on-tars
+    stage                       1
+)
+(spp t-e-panpan-heading-crosscheck-selector-matches-tars-crosscheck :reward 0)
+
+(p t-e-panpan-heading-crosscheck-selector-differs
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    isa                         task
+    task-object                 heading
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
     =imaginal>
     isa                         aircraft-component
     component-name              selected-heading
@@ -20177,6 +21814,55 @@
     stage                       waiting-for-heading-selection
 )
 
+(p t-e-panpan-heading-crosscheck-selector-differs-confirmed
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    isa                         task
+    task-object                 heading
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-heading
+    -component-status           =target
+    desired-status              =target
+==>
+    +temporal>
+    isa                         time
+    ticks                       0
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    stage                       waiting-for-heading-selection
+)
+(spp t-e-panpan-heading-crosscheck-selector-differs-confirmed :reward 1)
+
+(p t-e-panpan-heading-crosscheck-selector-differs-first-reading
+    =goal>
+    crosscheck-observation      nil
+    isa                         task
+    task-object                 heading
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-heading
+    -component-status           =target
+    desired-status              =target
+==>
+    +temporal>
+    isa                         time
+    ticks                       0
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    stage                       waiting-for-heading-selection
+)
+
 (p t-e-panpan-heading-crosscheck-poll-selector
     =goal>
     isa                         task
@@ -20187,7 +21873,7 @@
     vector-target               =target
     =temporal>
     isa                         time
-    ticks                       50
+    >=ticks                     50
     ?imaginal>
     state                       free
     !bind! =current (read_input heading_sel)
@@ -20200,10 +21886,10 @@
     component-status            =current
     desired-status              =target
     =goal>
-    stage                       compare-heading-selector
+    stage                       compare-panpan-selector
 )
 
-(p t-e-panpan-heading-crosscheck-await-vector
+(p t-e-panpan-heading-crosscheck-no-vector-remembered
     =goal>
     isa                         task
     task-object                 heading
@@ -20212,14 +21898,16 @@
     stage                       1
     autonomy-role               performer
     crosscheck                  yes
-    received-vector-heading     nil
+    received-vector-heading      nil
 ==>
-    +temporal>
-    isa                         time
-    ticks                       0
+    +retrieval>
+    isa                         runway
+    current                     t
+    -runway-hdg                  nil
     =goal>
-    stage                       waiting-for-heading-vector
+    stage                       retrieve-previous-selector
 )
+(spp t-e-panpan-heading-crosscheck-no-vector-remembered :u 2000)
 
 (p t-e-panpan-heading-crosscheck-vector-unavailable
     =goal>
@@ -20231,28 +21919,31 @@
     ?retrieval>
     state                       error
 ==>
-    +temporal>
-    isa                         time
-    ticks                       0
+    +retrieval>
+    isa                         runway
+    current                     t
+    -runway-hdg                  nil
     =goal>
-    stage                       waiting-for-heading-vector
+    stage                       retrieve-previous-selector
 )
+(spp t-e-panpan-heading-crosscheck-vector-unavailable :u 2000)
 
-(p t-e-panpan-heading-crosscheck-retry-vector
+(p t-e-panpan-heading-crosscheck-previous-selector-retrieved
     =goal>
     isa                         task
     task-object                 heading
     task-value                  set-accordingly
     phase                       perform-task
-    stage                       waiting-for-heading-vector
-    =temporal>
-    isa                         time
-    ticks                       50
+    stage                       retrieve-previous-selector
+    =retrieval>
+    isa                         runway
+    current                     t
+    runway-hdg                  =previous
 ==>
-    +temporal>
-    isa                         clear
     =goal>
-    stage                       1
+    vector-target               =previous
+    vector-reference            runway-heading
+    stage                       attend-heading-selector
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -20295,6 +21986,7 @@
     value                       =instruction
     category                    altitude
     =goal>
+    crosscheck-observation      nil
     stage                       retrieve-vector-altitude
 )
 (spp t-e-panpan-altitude-crosscheck-retrieve-vector :u 1000)
@@ -20313,6 +22005,7 @@
 ==>
     =goal>
     vector-target               =target
+    vector-reference            nil
     stage                       attend-altitude-selector
 )
 
@@ -20352,17 +22045,19 @@
     component-status            =current
     desired-status              =target
     =goal>
-    stage                       compare-altitude-selector
+    stage                       compare-panpan-selector
 )
 
 (p t-e-panpan-altitude-crosscheck-selector-matches
     =goal>
+    crosscheck-observation      discrepancy-scored
     isa                         task
     task-object                 altitude
     task-value                  set-accordingly
     phase                       perform-task
-    stage                       compare-altitude-selector
+    stage                       compare-panpan-selector
     vector-target               =target
+    vector-reference            nil
     =imaginal>
     isa                         aircraft-component
     component-name              selected-altitude
@@ -20371,19 +22066,47 @@
 ==>
     !output! (altitude-selector-crosscheck match =target)
     =goal>
+    crosscheck-observation      nil
     vector-target               nil
     phase                       check-task-on-tars
     stage                       1
 )
 
-(p t-e-panpan-altitude-crosscheck-selector-differs
+(p t-e-panpan-altitude-crosscheck-selector-matches-tars-crosscheck
     =goal>
+    -crosscheck-observation     discrepancy-scored
     isa                         task
     task-object                 altitude
     task-value                  set-accordingly
     phase                       perform-task
-    stage                       compare-altitude-selector
+    stage                       compare-panpan-selector
     vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-altitude
+    component-status            =target
+    desired-status              =target
+==>
+    !output! (altitude-selector-crosscheck match =target)
+    =goal>
+    crosscheck-observation      nil
+    vector-target               nil
+    phase                       check-task-on-tars
+    stage                       1
+)
+(spp t-e-panpan-altitude-crosscheck-selector-matches-tars-crosscheck :reward 0)
+
+(p t-e-panpan-altitude-crosscheck-selector-differs
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    isa                         task
+    task-object                 altitude
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
     =imaginal>
     isa                         aircraft-component
     component-name              selected-altitude
@@ -20397,6 +22120,55 @@
     stage                       waiting-for-altitude-selection
 )
 
+(p t-e-panpan-altitude-crosscheck-selector-differs-confirmed
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    isa                         task
+    task-object                 altitude
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-altitude
+    -component-status           =target
+    desired-status              =target
+==>
+    +temporal>
+    isa                         time
+    ticks                       0
+    =goal>
+    crosscheck-observation      discrepancy-scored
+    stage                       waiting-for-altitude-selection
+)
+(spp t-e-panpan-altitude-crosscheck-selector-differs-confirmed :reward 1)
+
+(p t-e-panpan-altitude-crosscheck-selector-differs-first-reading
+    =goal>
+    crosscheck-observation      nil
+    isa                         task
+    task-object                 altitude
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =target
+    vector-reference            nil
+    =imaginal>
+    isa                         aircraft-component
+    component-name              selected-altitude
+    -component-status           =target
+    desired-status              =target
+==>
+    +temporal>
+    isa                         time
+    ticks                       0
+    =goal>
+    crosscheck-observation      awaiting-recheck
+    stage                       waiting-for-altitude-selection
+)
+
 (p t-e-panpan-altitude-crosscheck-poll-selector
     =goal>
     isa                         task
@@ -20407,7 +22179,7 @@
     vector-target               =target
     =temporal>
     isa                         time
-    ticks                       50
+    >=ticks                     50
     ?imaginal>
     state                       free
     !bind! =current (read_input alt_sel)
@@ -20420,12 +22192,10 @@
     component-status            =current
     desired-status              =target
     =goal>
-    stage                       compare-altitude-selector
+    stage                       compare-panpan-selector
 )
 
-; If the ATC altitude was not retained, let the teammate's completed task
-; stand. There is no reference value against which to check the selector.
-(p t-e-panpan-altitude-crosscheck-trust-teammate-without-vector
+(p t-e-panpan-altitude-crosscheck-no-vector-remembered
     =goal>
     isa                         task
     task-object                 altitude
@@ -20434,14 +22204,15 @@
     stage                       1
     autonomy-role               performer
     crosscheck                  yes
-    received-vector-altitude    nil
+    received-vector-altitude     nil
 ==>
-    !output! (altitude-selector-crosscheck skipped no-remembered-vector trusting-teammate)
+    +retrieval>
+    isa                         cleared-altitude
+    -altitude                    nil
     =goal>
-    phase                       check-task-on-tars
-    stage                       1
+    stage                       retrieve-previous-selector
 )
-(spp t-e-panpan-altitude-crosscheck-trust-teammate-without-vector :u 2000)
+(spp t-e-panpan-altitude-crosscheck-no-vector-remembered :u 2000)
 
 (p t-e-panpan-altitude-crosscheck-vector-unavailable
     =goal>
@@ -20453,12 +22224,95 @@
     ?retrieval>
     state                       error
 ==>
-    !output! (altitude-selector-crosscheck skipped vector-retrieval-failed trusting-teammate)
+    +retrieval>
+    isa                         cleared-altitude
+    -altitude                    nil
     =goal>
+    stage                       retrieve-previous-selector
+)
+(spp t-e-panpan-altitude-crosscheck-vector-unavailable :u 2000)
+
+(p t-e-panpan-altitude-crosscheck-previous-selector-retrieved
+    =goal>
+    isa                         task
+    task-object                 altitude
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       retrieve-previous-selector
+    =retrieval>
+    isa                         cleared-altitude
+    altitude                    =previous
+==>
+    =goal>
+    vector-target               =previous
+    vector-reference            cleared-altitude
+    stage                       attend-altitude-selector
+)
+
+; A comparison with a previous selection measures whether the setting changed.
+; Only a matching ATC reference can verify the new selection.
+(p t-e-panpan-crosscheck-selector-changed-from-previous
+    =goal>
+    isa                         task
+    task-object                 =selector
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =previous
+    vector-reference            =reference
+    =imaginal>
+    isa                         aircraft-component
+    desired-status              =previous
+    component-status            =current
+    -component-status           =previous
+==>
+    !output! (panpan-selector-crosscheck =selector changed =reference previous =previous selected =current atc-target-unverified)
+    =goal>
+    vector-target               nil
+    vector-reference            nil
     phase                       check-task-on-tars
     stage                       1
 )
-(spp t-e-panpan-altitude-crosscheck-vector-unavailable :u 2000)
+
+(p t-e-panpan-crosscheck-selector-unchanged-from-previous
+    =goal>
+    isa                         task
+    task-object                 =selector
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       compare-panpan-selector
+    vector-target               =previous
+    vector-reference            =reference
+    =imaginal>
+    isa                         aircraft-component
+    desired-status              =previous
+    component-status            =previous
+==>
+    !output! (panpan-selector-crosscheck =selector unchanged =reference selected =previous atc-target-unverified)
+    =goal>
+    vector-target               nil
+    vector-reference            nil
+    phase                       check-task-on-tars
+    stage                       1
+)
+
+(p t-e-panpan-crosscheck-previous-selector-unavailable
+    =goal>
+    isa                         task
+    task-object                 =selector
+    task-value                  set-accordingly
+    phase                       perform-task
+    stage                       retrieve-previous-selector
+    ?retrieval>
+    state                       error
+==>
+    !output! (panpan-selector-crosscheck =selector skipped previous-selection-unavailable)
+    =goal>
+    vector-target               nil
+    vector-reference            nil
+    phase                       check-task-on-tars
+    stage                       1
+)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;; end of PANPAN - altitude set accordingly ;;;;;;;;;;;;;;

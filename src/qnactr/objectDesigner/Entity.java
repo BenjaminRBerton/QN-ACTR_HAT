@@ -16,6 +16,7 @@ import jmt.engine.simEngine.SimSystem;
 public class Entity {
   
   public Chunk Chunk;
+  public Chunk Aural_Encoding_Source;
   public int Color;
   public double Direct_Cast_Delay;
   public double Duration; // used in temporal module

@@ -1789,6 +1789,11 @@ public class ServerLogics {
                 else{
                   sim.funs.ProgramUtilitiesFun__Output_Trace_Txt("\t" + GlobalUtilities.round (SimSystem.clock(),3) + "\t" + "AUDIO" + "\t\tATTEND-" + Entity.Chunk.Chunk_Type + " " + aural_location_chunk_name ); 
                   sim.vars.audioModule.State_Free = false;
+                  sim.vars.audioModule.State_Error = false;
+                  // An attended sound can finish encoding after it leaves the audicon.
+                  Chunk soundSpec = new Chunk();
+                  sim.funs.ChunkFun__Add_Chunk_Slot_Name_And_Value(soundSpec, "event", aural_location_chunk_name);
+                  Entity.Aural_Encoding_Source = sim.funs.AudioModuleFun__Find_Audicon_By_Chunk_Spec(soundSpec);
                 }
               }
               else { //+aural> isa clear
@@ -1873,12 +1878,11 @@ public class ServerLogics {
                   System.out.println("Error! Audio module EndEffect has sim.vars.audioModule.Buffer_Stuffing_Just_Selected_Attended_Nil_Aural_Location_Names.Contains( aural_location_chunk.Chunk_Name) == false ");
                 }		
                 
-                Chunk temp_chunk = new Chunk();
-                sim.funs.ChunkFun__Add_Chunk_Slot_Name_And_Value(temp_chunk, "event", aural_location_chunk_name);
+                Entity.Chunk = Entity.Aural_Encoding_Source;
+                Entity.Aural_Encoding_Source = null;
                 
-                Entity.Chunk = sim.funs.AudioModuleFun__Find_Audicon_By_Chunk_Spec(temp_chunk); //find the chunk
-                
-                if (Entity.Chunk.Chunk_Name.equals( "" ) && Entity.Chunk.Chunk_Type.equals( "" )){
+                if (Entity.Chunk == null || (Entity.Chunk.Chunk_Name.equals( "" ) && Entity.Chunk.Chunk_Type.equals( "" ))){
+                  Entity.Chunk = new Chunk();
                   sim.vars.audioModule.State_Error = true;   //need to be verifed with ACT-R: use (buffer-status)
                   sim.funs.ProgramUtilitiesFun__Output_Trace_Txt("\t" + GlobalUtilities.round (SimSystem.clock(),3) + "\t" + "AUDIO" + "\t\t" + "??? ToDo determine what to print here"); 
                   sim.funs.ProgramUtilitiesFun__Output_Trace_Txt("\t" + GlobalUtilities.round (SimSystem.clock(),3) + "\t" + "AUDIO" + "\t\t" + "??? ToDo determine what to print here");

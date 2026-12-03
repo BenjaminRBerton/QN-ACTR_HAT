@@ -5161,6 +5161,40 @@ return return_string;
 	          return timeStr;
 
 	        }			
+	        case "valid-tars-wind-report":
+	          return content_list.size() == 1 && WindReport.parse(content_list.getFirst()) != null
+	                  ? "t" : "nil";
+
+	        case "cleared-altitude-feet":
+	          return content_list.size() == 1
+	                  ? TakeoffAltitude.clearedFeet(content_list.getFirst())
+	                  : TakeoffAltitude.UNAVAILABLE;
+
+	        case "valid-cleared-altitude":
+	          return content_list.size() == 1
+	                  && !TakeoffAltitude.clearedFeet(content_list.getFirst()).equals(TakeoffAltitude.UNAVAILABLE)
+	                  ? "t"
+	                  : "nil";
+
+	        case "compare-cleared-altitude":
+	          return content_list.size() == 2
+	                  ? TakeoffAltitude.compareReport(content_list.getFirst(), content_list.getLast())
+	                  : "unverified";
+
+	        case "compare-tars-wind-report":
+	          return content_list.size() == 4
+	                  ? WindReport.compare(content_list.get(0), content_list.get(1),
+	                          content_list.get(2), content_list.get(3))
+	                  : "unverified";
+
+	        case "compare-panpan-readback":
+	        {
+	          if (content_list.size() != 3) {
+	            return "nil";
+	          }
+	          return PanpanReadback.compare(content_list.get(0), content_list.get(1), content_list.get(2));
+	        }
+
 	        case "find-unattended-atc-audio-event":
 	        {
 	          if (content_list.size() != 0) {
