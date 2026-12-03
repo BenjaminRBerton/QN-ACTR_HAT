@@ -735,6 +735,9 @@
     spoken-autopilot-pfd-x
     imaginal-pointer
     shortcut-target
+    winds-started-by-metar-speech
+    takeoff-callout-owner
+    task-shortcut-declined
     eicas-e1-n1
     eicas-e2-n1
     eicas-failure-side
@@ -1067,10 +1070,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-bool
-     preparation-duration   3.000
-     initiation-duration    1.000
+     preparation-duration   0.050
+     initiation-duration    0.050
      execution-duration     1.000
-     finish-duration        1.000
+     finish-duration        0.050
      para-1                 start
      para-2                 true
      para-3
@@ -1219,7 +1222,7 @@
     name                agent-set-impulsion
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.050
+    execution-duration   1.035333333333341
     finish-duration      0.050
     para-1              master_warning
     para-2              impulsion
@@ -1424,12 +1427,13 @@
 )
 (spp t-i-discard-current-left-rudder-trim-instruction :u 5000)
 
-; Preserve the live return point only when a decoded TARS sound is ready
-; for the speech handlers. Retain the aural chunk for the next production.
+; Preserve the live return point when a decoded TARS sound is ready.
+; Finish the current speech handler before handing off another sound.
 (p t-i-handoff-parallel-tars-audio
     =goal>
     isa             task
     phase           =live_phase
+    - phase         listening-to-tars
     stage           =live_stage
     =goal-3>
     isa             pending-tars-audio
@@ -1762,6 +1766,66 @@
 )
 (spp t-i-tars-takeoff-request-06r-defer-atc :u 2000)
 
+; Use the same wind report value as the TARS panel and clearance vocabulary.
+(p t-i-start-winds-check-from-tars-metar-speech
+    =goal>
+    isa                         task
+    phase                       listening-to-tars
+    stage                       encoding
+    -task-object                winds
+    =aural>
+    isa                         sound
+    location                    tars
+    content                     wind-report-from-metar:-one-niner-zero-degrees-at-4-knots
+==>
+    -aural>
+    -aural-location>
+    -goal-2>
+    +temporal>
+    isa                         clear
+    =goal>
+    task-object                 winds
+    task-value                  check
+    human-role                  supporter
+    autonomy-role               performer
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       perform-task
+    crosscheck                  nil
+    crosscheck-choice           nil
+    crosscheck-observation      nil
+    status                      nil
+    shortcut-target             nil
+    winds-started-by-metar-speech t
+    tars-input                  wind-190-degrees-at-04-knots
+    tars-attention              attend
+    tars-speech-return-phase    nil
+    tars-speech-return-stage    nil
+    situation-return-phase      nil
+    situation-return-stage      nil
+)
+(spp t-i-start-winds-check-from-tars-metar-speech :u 3000)
+
+(p t-i-tars-metar-wind-report-encoded-during-winds-check
+    =goal>
+    isa                         task
+    task-object                 winds
+    task-value                  check
+    phase                       listening-to-tars
+    stage                       encoding
+    =aural>
+    isa                         sound
+    location                    tars
+    content                     wind-report-from-metar:-one-niner-zero-degrees-at-4-knots
+==>
+    -aural>
+    -aural-location>
+    =goal>
+    stage                       tars-encoded-complete
+    tars-input                  wind-190-degrees-at-04-knots
+)
+(spp t-i-tars-metar-wind-report-encoded-during-winds-check :u 3000)
+
 ; A spoken altitude preset supplies the same report as the TARS panel.
 (p t-i-tars-preset-altitude-3000-encoded
    =goal>
@@ -1798,6 +1862,45 @@
     tars-input      cleared-to-altitude-5000-ft-from-atc
 )
 (spp t-i-tars-preset-altitude-5000-encoded :u 3000)
+
+; This completion callout does not report a numeric altitude.
+(p t-i-tars-altitude-set-encoded
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+    -task-object    select-altitude
+   =aural>
+    isa             sound
+    location        tars
+    content         altitude-set
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    stage           preset-altitude-callout-encoded
+    tars-input      unavailable
+)
+(spp t-i-tars-altitude-set-encoded :u 3000)
+
+(p t-i-tars-altitude-set-encoded-during-preset
+   =goal>
+    isa             task
+    phase           listening-to-tars
+    stage           encoding
+    task-object     select-altitude
+    task-value      preset-as-cleared
+   =aural>
+    isa             sound
+    location        tars
+    content         altitude-set
+==>
+   -aural>
+   -aural-location>
+   =goal>
+    stage           tars-encoded-complete
+)
+(spp t-i-tars-altitude-set-encoded-during-preset :u 3000)
 
 (p t-i-start-preset-altitude-from-tars-speech
    =goal>
@@ -1935,14 +2038,16 @@
     +temporal>
     isa             clear
     =goal>
-    phase           decide-crosscheck
-    stage           7
-    crosscheck-next-phase resolve-spoken-alarm
+    phase           perform-task
+    stage           1
+    crosscheck-next-phase nil
+    crosscheck-choice nil
+    crosscheck-observation awaiting-eicas
     status          nil
     shortcut-target nil
     human-role      performer
     autonomy-role   supporter
-    crosscheck      nil
+    crosscheck      yes
     tars-input      low-oil-pressure-left
     tars-attention  attend
     tars-speech-return-phase nil
@@ -1991,14 +2096,16 @@
     +temporal>
     isa             clear
     =goal>
-    phase           decide-crosscheck
-    stage           7
-    crosscheck-next-phase resolve-spoken-alarm
+    phase           perform-task
+    stage           1
+    crosscheck-next-phase nil
+    crosscheck-choice nil
+    crosscheck-observation awaiting-eicas
     status          nil
     shortcut-target nil
     human-role      performer
     autonomy-role   supporter
-    crosscheck      nil
+    crosscheck      yes
     tars-input      low-oil-pressure-right
     tars-attention  attend
     tars-speech-return-phase nil
@@ -2111,10 +2218,10 @@
    +manual>
     isa                 customized-manual-action
     name                agent-set-int
-    preparation-duration 0.000
-    initiation-duration  0.000
+    preparation-duration 0.050
+    initiation-duration  0.050
     execution-duration   0.000
-    finish-duration      0.000
+    finish-duration      0.050
     para-1              request_vectors
     para-2              5
     para-3              nil
@@ -2277,7 +2384,7 @@
     name                agent-set-bool
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.050
+    execution-duration   2
     finish-duration      0.050
     para-1              task_approve
     para-2              true
@@ -3493,22 +3600,15 @@
     isa             task
     phase           listening-to-tars
     stage           encoding
-    tars-speech-return-phase attend-aoi
-    tars-speech-return-stage 1
     =aural>
     isa             sound
     location        tars
     content         takeoff-speeds-recap-v1-90-knots-rotation-90-knots-single-engine-climb-speed-120-knots
-    ?imaginal>
-    state           free
 ==>
-    +imaginal>
-    isa                 tars-status
-    tars-component-name takeoff-callouts
-    status              will-not-announce-airspeeds-during-takeoff
     -aural>
     -aural-location>
     =goal>
+    takeoff-callout-owner human
     stage           tars-encoded-complete
 )
 (spp t-i-tars-sound-encoded-will-not-announce-airspeeds-during-takeoff :u 2000)
@@ -3518,43 +3618,20 @@
     isa             task
     phase           listening-to-tars
     stage           encoding
-    tars-speech-return-phase attend-aoi
-    tars-speech-return-stage 1
     =aural>
     isa             sound
     location        tars
     content         ready-for-takeoff-i-will-announce-airspeed's-alive-70-knots-v1-and-rotate
-    ?imaginal>
-    state           free
 ==>
-    +imaginal>
-    isa                 tars-status
-    tars-component-name takeoff-callouts
-    status              will-announce-airspeeds-during-takeoff
     -aural>
     -aural-location>
     =goal>
+    takeoff-callout-owner tars
     stage           tars-encoded-complete
 )
 (spp t-i-tars-sound-encoded-will-announce-airspeeds-during-takeoff :u 2000)
 
 
-
-; Clearing the completed imaginal representation harvests it into DM before
-; the interrupted AOI scan resumes.
-(p t-i-harvest-tars-speech-status
-    =goal>
-    isa             task
-    phase           listening-to-tars
-    stage           tars-encoded-complete
-    =imaginal>
-    isa             tars-status
-    ?imaginal>
-    state           free
-==>
-    -imaginal>
-)
-(spp t-i-harvest-tars-speech-status :u 2000)
 
 ; If an internal event was attended during a TARS/aural-location race,
 ; resume the interrupted task without starting a speech timer.
@@ -3782,6 +3859,7 @@
     task-object               engine-anti-ice-switches
     phase                     =return_phase
     -phase                    listening-to-tars
+    -phase                    listening-to-takeoff-clearance
     stage                     =return_stage
    =aural-location>
     isa                       audio-event
@@ -4048,10 +4126,13 @@
 (spp sound-from-self-resume-task :u 100) ; need to be higher to capture
 ;(spp sound-from-self-resume-task :fixed-utility t)
 
+; Takeoff clearance can be active while engine anti-ice remains the task
+; object. The clearance decoder consumes its word and releases goal-3.
 (p encode-atc-sound-and-resume-engine-anti-ice
    =goal>
     isa                       task
     task-object               engine-anti-ice-switches
+    -phase                    listening-to-takeoff-clearance
     stage                     encode-sound
     atc-speech-return-phase   =return_phase
     atc-speech-return-stage   =return_stage
@@ -4747,10 +4828,10 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-actuate-trim-rudder
-    preparation-duration 0.500
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   1.5290000000000106
+    finish-duration      0.050
     para-1               left
     para-2               nil
     para-3               nil
@@ -4782,10 +4863,10 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-actuate-trim-rudder
-    preparation-duration 0.500
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   1.5290000000000106
+    finish-duration      0.050
     para-1               right
     para-2               nil
     para-3               nil
@@ -5073,7 +5154,7 @@
     isa                  customized-manual-action
     name                 agent-set-string
     preparation-duration 0.050
-    initiation-duration  0.000
+    initiation-duration  0.050
     execution-duration   0.000
     finish-duration      0.050
     para-1               dummy_manual_action
@@ -6796,6 +6877,7 @@
     isa                         task
     phase                       check-allocation
     stage                       7
+    -task-object                alarm
     -autonomy-role              n-a
 ==>
     =goal>
@@ -7768,7 +7850,7 @@
         name       agent-set-bool
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.01
+        execution-duration   0.05
         finish-duration      0.050
         para-1              push_to_talk
         para-2              false
@@ -8280,7 +8362,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	1.0
-    finish-duration		1.0
+    finish-duration		0.050
     para-1			flaps
     para-2			0.5
     para-3
@@ -8633,8 +8715,8 @@
 	name			agent-set-bool
 	preparation-duration	0.050
 	initiation-duration	0.050
-	execution-duration	1.0
-	finish-duration		1.0
+	execution-duration	1.25366666666667
+	finish-duration		0.050
     para-1			pitot_heat
 	para-2			true
     para-3
@@ -8921,8 +9003,8 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    0.9613333333333406
+    finish-duration		    0.050
     para-1			        l_engine_anti_ice
     para-2			        true
     para-3
@@ -8954,8 +9036,8 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    0.9613333333333406
+    finish-duration		    0.050
     para-1			        l_engine_anti_ice
     para-2			        true
     para-3
@@ -9061,8 +9143,8 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    0.9613333333333406
+    finish-duration		    0.050
     para-1			        r_engine_anti_ice
     para-2			        true
     para-3
@@ -9094,8 +9176,8 @@
     name			        agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    0.9613333333333406
+    finish-duration		    0.050
     para-1			        r_engine_anti_ice
     para-2			        true
     para-3
@@ -9284,10 +9366,10 @@
    +manual>
     isa             customized-manual-action
     name            agent-set-bool
-    preparation-duration 1.000
+    preparation-duration 0.050
     initiation-duration 0.050
-    execution-duration 0.0
-    finish-duration 0.0
+    execution-duration 1
+    finish-duration 0.050
     para-1          l_windshield_anti_ice
     para-2          true
    =goal>
@@ -9379,10 +9461,10 @@
    +manual>
     isa             customized-manual-action
     name            agent-set-bool
-    preparation-duration 1.000
+    preparation-duration 0.050
     initiation-duration 0.050
-    execution-duration 0.0
-    finish-duration 0.0
+    execution-duration 1
+    finish-duration 0.050
     para-1          r_windshield_anti_ice
     para-2          true
    =goal>
@@ -9709,8 +9791,8 @@
     name			agent-set-bool
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	0.0
-    finish-duration		0.0
+    execution-duration	1
+    finish-duration		0.050
     para-1			l_windshield_anti_ice
     para-2			true
     para-3
@@ -9742,8 +9824,8 @@
     name			agent-set-bool
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	0.0
-    finish-duration		0.0
+    execution-duration	1
+    finish-duration		0.050
     para-1			l_windshield_anti_ice
     para-2			true
     para-3
@@ -9847,8 +9929,8 @@
     name			    agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    1
+    finish-duration		    0.050
     para-1			    r_windshield_anti_ice
     para-2			    true
     para-3
@@ -9882,8 +9964,8 @@
     name			    agent-set-bool
     preparation-duration	0.050
     initiation-duration	    0.050
-    execution-duration	    0.0
-    finish-duration		    0.0
+    execution-duration	    1
+    finish-duration		    0.050
     para-1			    r_windshield_anti_ice
     para-2			    true
     para-3
@@ -10197,8 +10279,8 @@
     name			agent-set-int
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	0.0
-    finish-duration		0.0
+    execution-duration	0.9693333333333433
+    finish-duration		0.050
     para-1			pax_safety
     para-2			2
     para-3
@@ -10365,7 +10447,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1.0
-    finish-duration 1.0
+    finish-duration 0.050
     para-1          landing_lights
     para-2          2
     para-3          nil
@@ -10462,7 +10544,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1.0
-    finish-duration 1.0
+    finish-duration 0.050
     para-1          anti_coll_lights
     para-2          true
     para-3          nil
@@ -10650,8 +10732,8 @@
     name			agent-set-int
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	0.0
-    finish-duration		0.0
+    execution-duration	0.8356666666666612
+    finish-duration		0.050
     para-1			landing_lights
     para-2			2
     para-3
@@ -10916,8 +10998,8 @@
     name			agent-set-bool
     preparation-duration	0.050
     initiation-duration	0.050
-    execution-duration	0.0
-    finish-duration		0.0
+    execution-duration	1.2790000000000106
+    finish-duration		0.050
     para-1			anti_coll_lights
     para-2			true
     para-3
@@ -11052,8 +11134,27 @@
 ;;;;;;;;;;;;;;;;; WINDS - Check task ;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;; RETRIEVE THE WINDS CURRENT STATUS ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Compare TARS's wind input with the pilot's wind belief before deciding
-; whether to observe and report the windsock directly.
+; The assigned human performer always crosschecks the report and observes
+; the windsock, even when the report agrees with the remembered clearance.
+(p t-i-winds-check-require-crosscheck-for-human-performer
+    =goal>
+    isa                 task
+    task-object         winds
+    task-value          check
+    phase               check-allocation
+    stage               7
+    human-role          performer
+    -autonomy-role      n-a
+==>
+    =goal>
+    phase               request-tars-input
+    stage               1
+    crosscheck          yes
+    crosscheck-choice   nil
+    crosscheck-next-phase nil
+)
+(spp t-i-winds-check-require-crosscheck-for-human-performer :u 1000)
+
 (p t-i-winds-check-start-tars-input-trusted
     =goal>
      isa                task
@@ -11061,6 +11162,7 @@
      stage              1
      task-object        winds
      task-value         check
+     -human-role         performer
      crosscheck         no
      - tars-input       nil
     ?imaginal>
@@ -11162,6 +11264,7 @@
      stage              compare
      task-object	    winds
      task-value         check
+     -human-role         performer
      tars-input         =value_tars_input
     =retrieval>
      isa                word
@@ -11173,6 +11276,24 @@
     stage               1
 )
 (spp t-i-wind-comparison-match-tars-input :reward 0) ; The crosscheck confirmed the TARS wind report.
+
+(p t-e-winds-check-windsock-after-clearance-match
+    =goal>
+    isa                 task
+    phase               perform-task
+    stage               compare
+    task-object         winds
+    task-value          check
+    human-role          performer
+    tars-input          =value_tars_input
+    =retrieval>
+    isa                 word
+    equivalent          =value_tars_input
+==>
+    =goal>
+    crosscheck-observation winds-scored
+    stage               check-windsock
+)
 
 (p t-i-wind-comparison-does-not-match-tars-input
     =goal>
@@ -11278,8 +11399,52 @@
 )
 
 ; Enter observed wind direction and speed on TARS's interface.
+; When the spoken METAR report already supplied the input, compare it
+; directly with the windsock if the clearance comparison did not score it.
+(p t-i-compare-spoken-metar-wind-with-windsock
+    =goal>
+    isa                 task
+    task-object         winds
+    task-value          check
+    phase               perform-task
+    stage               input-winds-on-tars-interface
+    winds-started-by-metar-speech t
+    -crosscheck-observation winds-scored
+    tars-input          =report
+    =imaginal>
+    isa                 current-wind
+    wind-direction      =direction
+    wind-speed          =speed
+    ?imaginal>
+    state               free
+    !bind! =outcome (compare-tars-wind-report =report =direction =speed 15)
+==>
+    !output! (winds-metar-crosscheck =outcome tars-input =report windsock-magnetic =direction speed =speed magnetic-to-true-offset 15)
+    =goal>
+    phase               resolve-winds-popup-crosscheck
+    stage               =outcome
+)
+
+(p t-e-finish-metar-windsock-after-clearance-comparison
+    =goal>
+    isa                 task
+    task-object         winds
+    task-value          check
+    phase               perform-task
+    stage               input-winds-on-tars-interface
+    winds-started-by-metar-speech t
+    crosscheck-observation winds-scored
+    ?imaginal>
+    state               free
+==>
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+
 (p t-i-input-wind-dir-on-tars-interface
     =goal>
+    -winds-started-by-metar-speech t
         isa		            task
         phase		        perform-task
         stage               input-winds-on-tars-interface
@@ -11300,7 +11465,7 @@
         name                    agent-set-int
         preparation-duration    0.050
         initiation-duration     0.050
-        execution-duration      0.050
+        execution-duration      1.5
         finish-duration         0.050
         para-1                  wind_dir_input
         para-2                  =value_dir
@@ -11332,7 +11497,7 @@
         name                    agent-set-int
         preparation-duration    0.050
         initiation-duration     0.050
-        execution-duration      0.050
+        execution-duration      1.5
         finish-duration         0.050
         para-1                  wind_speed_input
         para-2                  =value_speed
@@ -11346,8 +11511,23 @@
 ;;;;;;;;;;;; CHECK WINDS POPUP ;;;;;;;;;;;;;
 
 ; Confirm the entered wind values in TARS's popup.
+(p t-i-finish-winds-check-from-spoken-metar
+    =goal>
+    isa                 task
+    task-object         winds
+    task-value          check
+    phase               check-winds-popup
+    stage               1
+    winds-started-by-metar-speech t
+==>
+    =goal>
+    phase               check-task-on-tars
+    stage               1
+)
+
 (p t-i-check-1-press-check-winds-popup
     =goal>
+    -winds-started-by-metar-speech t
     isa         task
     phase       check-winds-popup
     stage       1
@@ -11367,7 +11547,7 @@
         name                    agent-set-impulsion
         preparation-duration    0.050
         initiation-duration     0.050
-        execution-duration      0.050
+        execution-duration      0.85
         finish-duration         0.050
         para-1                  task_check
         para-2                  impulsion
@@ -11826,8 +12006,8 @@
     name                agent-set-int
     preparation-duration 0.050
     initiation-duration 0.050
-    execution-duration  5.0
-    finish-duration     1.0
+    execution-duration  3.3589999999999804
+    finish-duration     0.050
     para-1              alt_sel
     para-2              =target
     para-3
@@ -11951,7 +12131,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration  5.0
-    finish-duration     1.0
+    finish-duration     0.050
     para-1              alt_sel
     para-2              =target
     para-3
@@ -12463,7 +12643,7 @@
         name        agent-set-double
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   2
         finish-duration      0.050
         para-1               throttle
         para-2               0.1
@@ -12486,10 +12666,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-double
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.010
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   1
+        finish-duration      0.050
         para-1               throttle
         para-2               0.2
         para-3
@@ -12511,10 +12691,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-double
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   1
+        finish-duration      0.050
         para-1               throttle
         para-2               0.5
         para-3
@@ -12536,10 +12716,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-double
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   2
+        finish-duration      0.050
         para-1               throttle
         para-2               1
         para-3
@@ -12902,10 +13082,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-impulsion
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.8020000000000115
+        finish-duration         0.050
         para-1                  park_brake
         para-2                  impulsion
         para-3
@@ -12957,71 +13137,37 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;; TAKEOFF ACCELERATION BLOCK ;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Retrieve the airspeed-callout allocation, monitor takeoff speeds, rotate,
-; confirm climb, and retract the gear. Shared situation reads retain caller context.
-(p t-i-takeoff-retrieve-callout-allocation
+; Use the spoken callout allocation when acceleration starts.
+; The human announces the speeds if no delegation to TARS was heard.
+(p t-i-takeoff-allocate-callouts-to-tars
     =goal>
     isa                 task
     phase               perform-task
     task-object         takeoff
     task-value          acceleration
     stage               1
-    ?retrieval>
-    state               free
-==>
-    +retrieval>
-    isa                 tars-status
-    tars-component-name takeoff-callouts
-    =goal>
-    stage               2
-)
-(spp t-i-takeoff-retrieve-callout-allocation :u 1000)
-
-(p t-i-takeoff-retrieval-succeed-callout-allocation-tars
-    =goal>
-    isa                 task
-    task-object         takeoff
-    task-value          acceleration
-    stage               2
-    =retrieval>
-    isa                 tars-status
-    tars-component-name takeoff-callouts
-    -status             will-not-announce-airspeeds-during-takeoff
+    takeoff-callout-owner tars
 ==>
     =goal>
     autonomy-role       callout
     stage               3
 )
+(spp t-i-takeoff-allocate-callouts-to-tars :u 1000)
 
-(p t-i-takeoff-retrieval-succeed-callout-allocation-human
+(p t-i-takeoff-allocate-callouts-to-human
     =goal>
     isa                 task
+    phase               perform-task
     task-object         takeoff
     task-value          acceleration
-    stage               2
-    =retrieval>
-    isa                 tars-status
-    tars-component-name takeoff-callouts
-    status              will-not-announce-airspeeds-during-takeoff
+    stage               1
+    -takeoff-callout-owner tars
 ==>
     =goal>
-    human-role       callout
+    human-role          callout
     stage               3
 )
-
-(p t-i-takeoff-retrieval-failure-callout-allocation
-    =goal>
-    isa                 task
-    task-object         takeoff
-    task-value          acceleration
-    stage               2
-    ?retrieval>
-    state               error
-==>
-    =goal>
-    human-role              callout
-    stage               3
-)
+(spp t-i-takeoff-allocate-callouts-to-human :u 1000)
 
 (p t-e-takeoff-engage-human-autopilot
    =goal>
@@ -13038,10 +13184,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-bool
-        preparation-duration    0.000
-        initiation-duration     0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
         execution-duration      0.000
-        finish-duration         0.000
+        finish-duration         0.050
         para-1                  autopilot_on_off
         para-2                  true
         para-3
@@ -13404,10 +13550,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-int
-        preparation-duration    0.000
-        initiation-duration     0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
         execution-duration      0.000
-        finish-duration         0.000
+        finish-duration         0.050
         para-1                  pitch_target
         para-2                  10
         para-3
@@ -13534,7 +13680,7 @@
         name                    agent-set-bool
         preparation-duration    0.050
         initiation-duration     0.050
-        execution-duration      0.050
+        execution-duration      0.8856666666666607
         finish-duration         0.050
         para-1                  landing_gear
         para-2                  false
@@ -13790,7 +13936,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    1.0
-    finish-duration		    1.0
+    finish-duration		    0.050
     para-1			        flight_director
     para-2			        1
     para-3
@@ -13952,10 +14098,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-string
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.050
+        finish-duration         0.050
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14103,10 +14249,10 @@
     +manual>
     isa                         customized-manual-action
     name                        agent-set-bool
-    preparation-duration        0.000
-    initiation-duration         0.000
-    execution-duration          0.000
-    finish-duration             0.000
+    preparation-duration        0.050
+    initiation-duration         0.050
+    execution-duration          3
+    finish-duration             0.050
     para-1                      task_approve
     para-2                      true
     para-3                      nil
@@ -14172,10 +14318,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-string
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.050
+        finish-duration         0.050
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14233,10 +14379,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-string
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.000
-        finish-duration         0.000
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.050
+        finish-duration         0.050
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14286,10 +14432,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-bool
-        preparation-duration    1.000
-        initiation-duration     0.500
-        execution-duration      0.500
-        finish-duration         1.000
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      2.1284999999999883
+        finish-duration         0.050
         para-1                  task_approve
         para-2                  true
         para-3                  nil
@@ -14476,10 +14622,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-actuate-trim-rudder
-        preparation-duration    0.500
-        initiation-duration     0.100
-        execution-duration      0.100
-        finish-duration         0.100
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.33
+        finish-duration         0.050
         para-1                  right
         para-2                  nil
         para-3                  nil
@@ -14506,10 +14652,10 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-actuate-trim-rudder
-        preparation-duration    0.500
-        initiation-duration     0.100
-        execution-duration      0.100
-        finish-duration         0.100
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.33
+        finish-duration         0.050
         para-1                  left
         para-2                  nil
         para-3                  nil
@@ -14738,9 +14884,9 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-impulsion
-        preparation-duration 1.000
+        preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   1.426000000000002
         finish-duration      0.050
         para-1               speed_mode_toggle
         para-2               nil
@@ -14830,9 +14976,9 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-impulsion
-        preparation-duration 1.000
+        preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   0.33
         finish-duration      0.050
         para-1               nose_up
         para-2               nil
@@ -14862,9 +15008,9 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-impulsion
-        preparation-duration 1.000
+        preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   0.33
         finish-duration      0.050
         para-1               nose_down
         para-2               nil
@@ -15187,10 +15333,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-impulsion
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   1.6015000000000015
+        finish-duration      0.050
         para-1               heading_mode_toggle
         para-2               nil
         para-3               nil
@@ -15283,10 +15429,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-int
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   1.0025000000000048
+        finish-duration      0.050
         para-1               heading_sel
         para-2               =value
         para-3               nil
@@ -15320,7 +15466,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    5.0
-    finish-duration		    1.0
+    finish-duration		    0.050
     para-1			        alt_sel
     para-2			        5000 ; assuming cleared altitude is 5000 feet
     para-3                  nil
@@ -15378,10 +15524,10 @@
     +manual>
        isa         customized-manual-action
        name        agent-set-int
-       preparation-duration 0.000
-       initiation-duration  0.000
+       preparation-duration 0.050
+       initiation-duration  0.050
        execution-duration   0.020
-       finish-duration      0.000
+       finish-duration      0.050
        para-1               heading_sel
        para-2               =value
        para-3               nil
@@ -15412,10 +15558,10 @@
     +manual>
        isa         customized-manual-action
        name        agent-set-int
-       preparation-duration 0.000
-       initiation-duration  0.000
+       preparation-duration 0.050
+       initiation-duration  0.050
        execution-duration   0.020
-       finish-duration      0.000
+       finish-duration      0.050
        para-1               heading_sel
        para-2               =value
        para-3               nil
@@ -15633,10 +15779,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-impulsion
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   1.720000000000013
+        finish-duration      0.050
         para-1               autopilot
         para-2               impulsion
         para-3               nil
@@ -15660,10 +15806,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-bool
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.000
+        finish-duration      0.050
         para-1               autopilot_on_off
         para-2               false
         para-3               nil
@@ -15712,10 +15858,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-bool
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.020
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   3
+        finish-duration      0.050
         para-1               task_approve
         para-2               true
         para-3               nil
@@ -15739,10 +15885,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-bool
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.000
+        finish-duration      0.050
         para-1               autopilot_on_off
         para-2               false
         para-3               nil
@@ -15759,48 +15905,53 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;; ALARM - ANNOUNCE ;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Read the EICAS engine state, select the matching alarm, and vocalize it.
-; A spoken alarm already has TARS input. Follow the shared decision directly.
-
-(p t-e-alarm-start-eicas-after-crosscheck-choice
+; Every alarm announcement reads PFD, ND, then EICAS before vocalizing.
+(p t-i-alarm-require-crosscheck-after-allocation
     =goal>
     isa             task
     task-object     alarm
     task-value      announce
-    phase           resolve-spoken-alarm
-    crosscheck-choice nil
+    phase           check-allocation
+    stage           7
+    -autonomy-role  n-a
+==>
+    =goal>
+    phase           request-tars-input
     stage           1
     crosscheck      yes
-==>
-    =goal>
-    crosscheck-observation      awaiting-eicas
-    phase           perform-task
-    stage           1
+    crosscheck-choice nil
+    crosscheck-next-phase nil
 )
-(spp t-e-alarm-start-eicas-after-crosscheck-choice :u 1000)
 
-(p t-i-alarm-form-representation-from-trusted-report
+(p t-e-start-alarm-announce-request-pfd
     =goal>
     isa             task
     task-object     alarm
     task-value      announce
-    phase           resolve-spoken-alarm
-    crosscheck-choice nil
+    phase           perform-task
     stage           1
-    crosscheck      no
-    tars-input      =reported_alarm
-    ?imaginal>
-    state           free
 ==>
-    +imaginal>
-    isa                 aircraft-component
-    component-name      cas-alarm
-    component-status    =reported_alarm
     =goal>
-    phase               waiting-for-eicas
-    stage               2
+    crosscheck      yes
+    phase           request-pfd-situation
+    situation-return-phase perform-task
+    situation-return-stage alarm-after-pfd
 )
-(spp t-i-alarm-form-representation-from-trusted-report :u 1000)
+(spp t-e-start-alarm-announce-request-pfd :u 1000)
+
+(p t-e-alarm-announce-request-nd
+    =goal>
+    isa             task
+    task-object     alarm
+    task-value      announce
+    phase           perform-task
+    stage           alarm-after-pfd
+==>
+    =goal>
+    phase           request-nd-situation
+    situation-return-phase perform-task
+    situation-return-stage alarm-after-nd
+)
 
 (p t-e-start-alarm-announce-visually-attend-eicas
     =goal>
@@ -15808,7 +15959,7 @@
     task-object alarm
     task-value  announce
     phase       perform-task
-    stage       1
+    stage       alarm-after-nd
     ?visual>
     state       free
     ?imaginal>
@@ -15849,7 +16000,6 @@
     =goal>
     crosscheck-observation      nil
 )
-(spp t-i-tars-alarm-crosscheck-confirmed :reward 0)
 
 (p t-i-tars-alarm-crosscheck-discrepancy
     =goal>
@@ -15870,7 +16020,6 @@
     =goal>
     crosscheck-observation      nil
 )
-(spp t-i-tars-alarm-crosscheck-discrepancy :reward 1)
 
 (p t-i-tars-alarm-crosscheck-inconclusive
     =goal>
@@ -16028,10 +16177,10 @@
     +manual>
         isa         customized-manual-action
         name        agent-set-int
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.000
+        finish-duration      0.050
         para-1               altitude_target
         para-2               5000
         para-3               nil
@@ -16118,10 +16267,10 @@
     +manual>
         isa                 customized-manual-action
         name                agent-set-int
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.000
+        finish-duration      0.050
         para-1              altitude_target
         para-2              5000
         para-3              nil
@@ -16209,10 +16358,10 @@
     +manual>
         isa                 customized-manual-action
         name                agent-set-impulsion
-        preparation-duration 0.000
-        initiation-duration  0.000
-        execution-duration   0.000
-        finish-duration      0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
+        execution-duration   0.33
+        finish-duration      0.050
         para-1               nose_up
         para-2               impulsion
         para-3               nil
@@ -16369,8 +16518,8 @@
         name                agent-set-double
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.0
-        finish-duration      0.0
+        execution-duration   0.7176666666666544
+        finish-duration      0.050
         para-1              flaps
         para-2              0
         para-3              nil
@@ -16618,7 +16767,7 @@
         name                agent-set-bool
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   2.002
         finish-duration      0.050
         para-1              task_approve
         para-2              true
@@ -16652,7 +16801,7 @@
         name                agent-set-bool
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   3
         finish-duration      0.050
         para-1              task_approve
         para-2              true
@@ -17077,10 +17226,10 @@
     +manual>
         isa                 customized-manual-action
         name                agent-set-int
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.000
-        finish-duration      0.000
+        finish-duration      0.050
         para-1               declare_mayday
         para-2               5
         para-3               nil
@@ -18098,10 +18247,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-double
-    preparation-duration 0.000
-    initiation-duration  0.000
-    execution-duration   0.500
-    finish-duration      0.500
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   1.9043333333333312
+    finish-duration      0.050
     para-1          l_throttle
     para-2          0
     para-3
@@ -18128,10 +18277,10 @@
     +manual>
     isa             customized-manual-action
     name            agent-set-double
-    preparation-duration 0.000
-    initiation-duration  0.000
-    execution-duration   0.500
-    finish-duration      0.500
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   1.9043333333333312
+    finish-duration      0.050
     para-1          r_throttle
     para-2          0
     para-3
@@ -18342,10 +18491,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-string
-     preparation-duration   0.000
-     initiation-duration    0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
      execution-duration     0.500
-     finish-duration        0.500
+     finish-duration        0.050
      para-1                 dummy_manual_action
      para-2                 point-to-engine-gauges
      para-3
@@ -18414,10 +18563,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   0.000
-     initiation-duration    0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
      execution-duration     0.500
-     finish-duration        0.500
+     finish-duration        0.050
      para-1                 =value
      para-2                 0.5
      para-3
@@ -18534,10 +18683,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   0.000
-     initiation-duration    0.000
-     execution-duration     0.050
-     finish-duration        0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
+     execution-duration     2
+     finish-duration        0.050
      para-1                 l_throttle
      para-2                 0
      para-3
@@ -18565,10 +18714,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-double
-     preparation-duration   0.000
-     initiation-duration    0.000
-     execution-duration     0.050
-     finish-duration        0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
+     execution-duration     2
+     finish-duration        0.050
      para-1                 r_throttle
      para-2                 0
      para-3
@@ -18784,10 +18933,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-impulsion
-     preparation-duration   0.000
-     initiation-duration    0.500
-     execution-duration     0.500
-     finish-duration        0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
+     execution-duration     1
+     finish-duration        0.050
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -18810,10 +18959,10 @@
     +manual>
      isa                    customized-manual-action
      name                   agent-set-impulsion
-     preparation-duration   0.000
-     initiation-duration    0.000
-     execution-duration     0.500
-     finish-duration        0.000
+     preparation-duration   0.050
+     initiation-duration    0.050
+     execution-duration     1
+     finish-duration        0.050
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -19924,7 +20073,7 @@
     name            agent-set-int
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.050
+    execution-duration   1.4780000000000086
     finish-duration      0.050
     para-1          l_fuel_boost
     para-2          1
@@ -19953,7 +20102,7 @@
     name            agent-set-int
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.050
+    execution-duration   1.4780000000000086
     finish-duration      0.050
     para-1          r_fuel_boost
     para-2          1
@@ -20304,7 +20453,7 @@
     name                 agent-set-int
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.050
+    execution-duration   1.478
     finish-duration      0.050
     para-1               =value
     para-2               1
@@ -20436,7 +20585,7 @@
      name                   agent-set-impulsion
      preparation-duration   0.050
      initiation-duration    0.050
-     execution-duration     0.050
+     execution-duration     1.376499999999993
      finish-duration        0.050
      para-1                 =value
      para-2                 impulsion
@@ -20569,10 +20718,10 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-set-int
-    preparation-duration 1.000
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   0.9759999999999991
+    finish-duration      0.050
     para-1               test_knob
     para-2               1
     para-3               nil
@@ -20697,10 +20846,10 @@
    +manual>
     isa                  customized-manual-action
     name                 agent-set-int
-    preparation-duration 1.000
-    initiation-duration  0.100
-    execution-duration   0.100
-    finish-duration      0.100
+    preparation-duration 0.050
+    initiation-duration  0.050
+    execution-duration   0.5760000000000218
+    finish-duration      0.050
     para-1               test_knob
     para-2               0
     para-3               nil
@@ -20776,6 +20925,27 @@
     stage           1
 )
 (spp t-e-fire-warn-shortcut-start-engine-fire-lights :u 1000)
+
+(p t-e-fire-warn-decline-shortcut-engine-fire-lights
+   =goal>
+    isa             task
+    phase           perform-task
+    task-object     test
+    task-value      fire-warn
+    stage           fire-warn-shortcut-recorded
+   =imaginal>
+    isa             task
+    task-object     test
+    task-value      fire-warn
+    status          checked
+==>
+   -imaginal>
+   =goal>
+    phase           check-task-on-tars
+    stage           1
+    fire-lights-check-requested nil
+)
+(spp t-e-fire-warn-decline-shortcut-engine-fire-lights :u 1000)
 
 (p t-e-fire-warn-shortcut-engine-fire-lights-other-allocation
     =goal>
@@ -20977,7 +21147,7 @@
         name                agent-set-bool
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.050
+        execution-duration   5
         finish-duration      0.050
         para-1              task_approve
         para-2              true
@@ -21071,10 +21241,10 @@
     +manual>
         isa                 customized-manual-action
         name                agent-set-int
-        preparation-duration 0.000
-        initiation-duration  0.000
+        preparation-duration 0.050
+        initiation-duration  0.050
         execution-duration   0.000
-        finish-duration      0.000
+        finish-duration      0.050
         para-1               request_vectors
         para-2               5
         para-3               nil
@@ -21145,7 +21315,7 @@
         name                agent-set-bool
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   0.01
+        execution-duration   0.05
         finish-duration      0.050
         para-1              push_to_talk
         para-2              false
@@ -21369,7 +21539,7 @@
     +manual>
     isa                 customized-manual-action
     name                agent-set-int
-    preparation-duration 0.150
+    preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
     finish-duration      0.050
@@ -21403,7 +21573,7 @@
     +manual>
     isa                 customized-manual-action
     name                agent-set-int
-    preparation-duration 0.150
+    preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
     finish-duration      0.050
@@ -21437,7 +21607,7 @@
     +manual>
     isa                 customized-manual-action
     name                agent-set-int
-    preparation-duration 0.150
+    preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
     finish-duration      0.050
@@ -21582,7 +21752,7 @@
     +manual>
         isa                 customized-manual-action
         name                agent-set-int
-        preparation-duration 0.150
+        preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
         finish-duration      0.050
@@ -22343,10 +22513,10 @@
     +manual>
     isa                         customized-manual-action
     name                        agent-set-bool
-    preparation-duration        0.000
-    initiation-duration         0.000
+    preparation-duration        0.050
+    initiation-duration         0.050
     execution-duration          0.000
-    finish-duration             0.000
+    finish-duration             0.050
     para-1                      start
     para-2                      false
     para-3                      nil
@@ -22378,8 +22548,26 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;; GENERAL CHECK TASK ON TARS ACTION ;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+; TARS owns this spoken winds check and advances its own checklist row.
+(p t-i-finish-spoken-metar-winds-without-check-press
+    =goal>
+    isa                 task
+    task-object         winds
+    task-value          check
+    phase               check-task-on-tars
+    stage               1
+    winds-started-by-metar-speech t
+==>
+    =goal>
+    winds-started-by-metar-speech nil
+    phase               attend-aoi
+    stage               1
+    status              wait-teammate
+)
+
 (p t-i-check-1-visually-attend-current-task-object
    =goal>
+    -winds-started-by-metar-speech t
 	isa		    task
 	phase		check-task-on-tars
     stage       1
@@ -22508,6 +22696,7 @@
    - task-object    =task-object
 ==>
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22548,6 +22737,7 @@
    - task-object    =task-object
 ==>
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22588,6 +22778,7 @@
    - task-value     =task-value
 ==>
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22628,6 +22819,7 @@
    - task-value     =task-value
 ==>
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22672,6 +22864,7 @@
     task-value      =task-value
     status          checked
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22698,6 +22891,7 @@
     task-value      =task-value
     status          checked
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22725,6 +22919,7 @@
     freezing-risk   t
     status          checked
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22751,6 +22946,7 @@
     freezing-risk   t
     status          checked
     =goal>
+    task-shortcut-declined nil
     phase           attend-aoi
     stage           1
     status          checked
@@ -22793,9 +22989,9 @@
     +manual>
         isa                     customized-manual-action
         name                    agent-set-impulsion
-        preparation-duration    0.000
-        initiation-duration     0.000
-        execution-duration      0.050
+        preparation-duration    0.050
+        initiation-duration     0.050
+        execution-duration      0.5
         finish-duration         0.050
         para-1                  task_check
         para-2                  impulsion
@@ -22823,10 +23019,110 @@
     status      checked
 )
 
-; The shared TARS check has finished; hand its queued shortcut to fuel boost.
+; Offer engine anti-ice after pitot-static is checked, including when TARS
+; has already moved to the engine anti-ice row.
+(p t-i-pitot-static-autochecked-continue-engine-anti-ice
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     pitot-static-switch
+    task-value      pitot-static
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     engine-anti-ice-switches
+    task-value      as-required
+==>
+    -imaginal>
+    =goal>
+    task-object     engine-anti-ice-switches
+    task-value      as-required
+    phase           perform-task
+    stage           1
+    status          nil
+    freezing-risk   nil
+    crosscheck      yes
+    tars-input      nil
+)
+(spp t-i-pitot-static-autochecked-continue-engine-anti-ice :u 2000)
+
+(p t-i-pitot-static-autochecked-decline-engine-anti-ice
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     pitot-static-switch
+    task-value      pitot-static
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     engine-anti-ice-switches
+    task-value      as-required
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-pitot-static-autochecked-decline-engine-anti-ice :u 2000)
+
+(p t-e-pitot-static-checked-continue-engine-anti-ice
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     pitot-static-switch
+    task-value      pitot-static
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    -imaginal>
+    =goal>
+    task-object     engine-anti-ice-switches
+    task-value      as-required
+    phase           perform-task
+    stage           1
+    status          nil
+    freezing-risk   nil
+    crosscheck      yes
+    tars-input      nil
+)
+(spp t-e-pitot-static-checked-continue-engine-anti-ice :u 2000)
+
+(p t-e-pitot-static-checked-decline-engine-anti-ice
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     pitot-static-switch
+    task-value      pitot-static
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-pitot-static-checked-decline-engine-anti-ice :u 2000)
+
+; Eligible handoffs below compete with an equally weighted decline rule.
+; Declining lets the shared TARS completion rules finish the current task.
+; The shared TARS check has finished; offer its queued fuel boost shortcut.
 (p t-e-imm-act-items-checked-continue-fuel-boost
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     immediate-action-item
@@ -22851,11 +23147,33 @@
 )
 (spp t-e-imm-act-items-checked-continue-fuel-boost :u 2000)
 
+(p t-e-imm-act-items-checked-decline-fuel-boost
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     immediate-action-item
+    task-value      check-done
+    shortcut-target fuel-boost-switch-affected-side
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+    shortcut-target nil
+)
+(spp t-e-imm-act-items-checked-decline-fuel-boost :u 2000)
+
 ; TARS may have already advanced from fuel boost to its timed follow-up.
 ; The changed value confirms that fuel boost was checked before this handoff.
 (p t-i-fuel-boost-autochecked-continue-illuminated-bottle
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     fuel-boost-switch-affected-side
@@ -22880,10 +23198,32 @@
 )
 (spp t-i-fuel-boost-autochecked-continue-illuminated-bottle :u 2000)
 
+(p t-i-fuel-boost-autochecked-decline-illuminated-bottle
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     fuel-boost-switch-affected-side
+    task-value      off
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     fuel-boost-switch-affected-side
+    task-value      check-on-after-30s
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-fuel-boost-autochecked-decline-illuminated-bottle :u 2000)
+
 ; Some TARS sequences advance directly to the bottle task after fuel boost.
 (p t-i-fuel-boost-autochecked-bottle-current
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     fuel-boost-switch-affected-side
@@ -22908,10 +23248,32 @@
 )
 (spp t-i-fuel-boost-autochecked-bottle-current :u 2000)
 
+(p t-i-fuel-boost-autochecked-decline-bottle-current
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     fuel-boost-switch-affected-side
+    task-value      off
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     illuminated-bottle-armed-switch
+    task-value      push
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-fuel-boost-autochecked-decline-bottle-current :u 2000)
+
 ; If fuel boost still occupies the TARS task row, complete its shared check first.
 (p t-e-fuel-boost-checked-continue-illuminated-bottle
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     fuel-boost-switch-affected-side
@@ -22935,11 +23297,31 @@
 )
 (spp t-e-fuel-boost-checked-continue-illuminated-bottle :u 2000)
 
+(p t-e-fuel-boost-checked-decline-illuminated-bottle
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     fuel-boost-switch-affected-side
+    task-value      off
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-fuel-boost-checked-decline-illuminated-bottle :u 2000)
+
 ; Follow a human-performed bottle push with the fire warning test after the
 ; shared TARS check, including when TARS has already advanced the task row.
 (p t-i-bottle-autochecked-continue-fire-warn-test
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     illuminated-bottle-armed-switch
@@ -22965,9 +23347,32 @@
 )
 (spp t-i-bottle-autochecked-continue-fire-warn-test :u 2000)
 
+(p t-i-bottle-autochecked-decline-fire-warn-test
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     illuminated-bottle-armed-switch
+    task-value      push
+    human-role      performer
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     test
+    task-value      fire-warn
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-bottle-autochecked-decline-fire-warn-test :u 2000)
+
 (p t-e-bottle-checked-continue-fire-warn-test
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     illuminated-bottle-armed-switch
@@ -22992,11 +23397,32 @@
 )
 (spp t-e-bottle-checked-continue-fire-warn-test :u 2000)
 
+(p t-e-bottle-checked-decline-fire-warn-test
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     illuminated-bottle-armed-switch
+    task-value      push
+    human-role      performer
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-bottle-checked-decline-fire-warn-test :u 2000)
+
 ; Continue the human performer's sequence from windshield anti-ice to pax
 ; safety after the shared TARS check, including an already advanced task row.
 (p t-i-windshield-autochecked-new-task-continue-pax-safety
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     windshield-anti-ice-switches
@@ -23022,9 +23448,31 @@
 )
 (spp t-i-windshield-autochecked-new-task-continue-pax-safety :u 2000)
 
+(p t-i-windshield-autochecked-new-task-decline-pax-safety
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     windshield-anti-ice-switches
+    task-value      as-required
+    human-role      performer
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    -task-object    windshield-anti-ice-switches
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-windshield-autochecked-new-task-decline-pax-safety :u 2000)
+
 (p t-i-windshield-autochecked-new-value-continue-pax-safety
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     windshield-anti-ice-switches
@@ -23051,9 +23499,32 @@
 )
 (spp t-i-windshield-autochecked-new-value-continue-pax-safety :u 2000)
 
+(p t-i-windshield-autochecked-new-value-decline-pax-safety
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     windshield-anti-ice-switches
+    task-value      as-required
+    human-role      performer
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     windshield-anti-ice-switches
+    -task-value     as-required
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-windshield-autochecked-new-value-decline-pax-safety :u 2000)
+
 (p t-e-windshield-checked-continue-pax-safety
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     windshield-anti-ice-switches
@@ -23079,11 +23550,32 @@
 )
 (spp t-e-windshield-checked-continue-pax-safety :u 2000)
 
+(p t-e-windshield-checked-decline-pax-safety
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     windshield-anti-ice-switches
+    task-value      as-required
+    human-role      performer
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-windshield-checked-decline-pax-safety :u 2000)
+
 ; Keep the human performer's autopilot sequence together after each TARS check.
 ; A changed TARS task value means the completed step was checked automatically.
 (p t-i-autopilot-spd-autochecked-continue-hdg
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     autopilot
@@ -23107,9 +23599,32 @@
 )
 (spp t-i-autopilot-spd-autochecked-continue-hdg :u 2000)
 
+(p t-i-autopilot-spd-autochecked-decline-hdg
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     autopilot
+    task-value      set-spd-mode
+    human-role      performer
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     autopilot
+    task-value      set-hdg-mode
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-autopilot-spd-autochecked-decline-hdg :u 2000)
+
 (p t-e-autopilot-spd-checked-continue-hdg
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     autopilot
@@ -23132,9 +23647,30 @@
 )
 (spp t-e-autopilot-spd-checked-continue-hdg :u 2000)
 
+(p t-e-autopilot-spd-checked-decline-hdg
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     autopilot
+    task-value      set-spd-mode
+    human-role      performer
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-autopilot-spd-checked-decline-hdg :u 2000)
+
 (p t-i-autopilot-hdg-autochecked-continue-engage
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           4
     task-object     autopilot
@@ -23158,9 +23694,32 @@
 )
 (spp t-i-autopilot-hdg-autochecked-continue-engage :u 2000)
 
+(p t-i-autopilot-hdg-autochecked-decline-engage
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           4
+    task-object     autopilot
+    task-value      set-hdg-mode
+    human-role      performer
+    ?imaginal>
+    state           free
+    =imaginal>
+    isa             task
+    task-object     autopilot
+    task-value      engage
+==>
+    =imaginal>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-i-autopilot-hdg-autochecked-decline-engage :u 2000)
+
 (p t-e-autopilot-hdg-checked-continue-engage
     =goal>
     isa             task
+    - task-shortcut-declined t
     phase           check-task-on-tars
     stage           7
     task-object     autopilot
@@ -23182,6 +23741,26 @@
     tars-input      nil
 )
 (spp t-e-autopilot-hdg-checked-continue-engage :u 2000)
+
+(p t-e-autopilot-hdg-checked-decline-engage
+    =goal>
+    isa             task
+    - task-shortcut-declined t
+    phase           check-task-on-tars
+    stage           7
+    task-object     autopilot
+    task-value      set-hdg-mode
+    human-role      performer
+    status          checked
+    ?imaginal>
+    state           free
+    ?manual>
+    state           free
+==>
+    =goal>
+    task-shortcut-declined t
+)
+(spp t-e-autopilot-hdg-checked-decline-engage :u 2000)
 
 ; The Mayday contact check must finish before declare_mayday can produce an
 ; ATC answer. Resume the same request whether TARS still shows the contact
@@ -23370,6 +23949,7 @@
     status         =status
     human-role     =human-role
     =goal>
+    task-shortcut-declined nil
     phase          attend-aoi
     stage          1
     tars-attention nil
@@ -23402,6 +23982,7 @@
     status         =status
     human-role     =human-role
     =goal>
+    task-shortcut-declined nil
     phase          attend-aoi
     stage          1
     tars-attention nil
