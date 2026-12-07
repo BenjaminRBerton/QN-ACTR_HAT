@@ -33,11 +33,11 @@ public class seev {
 
     // List of Areas of Interest with their probabilities and coordinates
     private static final List<AOI> aoiList = Arrays.asList(
-        new AOI("PFD", 0.300, 1260, 750),
+        new AOI("PFD", 0.350, 1260, 750),
         new AOI("ND", 0.025, 1880, 900),
         new AOI("E/WD", 0.025, 1600, 920),
         new AOI("CentralConsole", 0.025, 2020, 1330),
-        new AOI("FlightManual", 0.6, 350, 990),
+        new AOI("FlightManual", 0.55, 350, 990),
         new AOI("OutsideWindow", 0.025, 1120, 340)
     );
 

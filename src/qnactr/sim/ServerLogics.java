@@ -281,7 +281,7 @@ public class ServerLogics {
             
             ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
             //experiment Animator related
-            if(QnactrSimulation.taskVisualization2DEnable){
+            if(sim.taskVisualization2DActive()){
               sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); // Animator.HideComment("500");  //hide the visual attention red circle
               sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.mouseCursorID); // Animator.HideImage ("501");  //hide the mouse cursor
             }
@@ -4620,20 +4620,20 @@ public class ServerLogics {
 //                    System.out.println("TODO visionmodule, Animator or Animator3D show visual attention location");
 
                     if(   (visual_location_chunk_name.length() >= 10 && visual_location_chunk_name.substring(0,10).equals( "near-point")) ) {
-                      if(QnactrSimulation.taskVisualization2DEnable)sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
+                      if(sim.taskVisualization2DActive())sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
                       World3D_Template_Driving_Method method_pointer = sim.funs.TaskTemplateFun__Get_World3D_Driving_Method_Object();
                       System.out.println("ToDo, vision module Animator3D show visual attention location on near-point");
                       method_pointer.Visual_Attention_Location_World3D_ID = visual_location_chunk_name.substring(11); // "near-point-"
                       
                     }
                     else if ( (visual_location_chunk_name.length() >= 9 && visual_location_chunk_name.substring(0,9).equals( "far-point")) ){ 		
-                      if(QnactrSimulation.taskVisualization2DEnable)sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
+                      if(sim.taskVisualization2DActive())sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
                       World3D_Template_Driving_Method method_pointer = sim.funs.TaskTemplateFun__Get_World3D_Driving_Method_Object();
                       method_pointer.Visual_Attention_Location_World3D_ID = visual_location_chunk_name.substring(10); // "far-point-";
                       //GlobalUtilities.popUpMessage(method_pointer.Visual_Attention_Location_World3D_ID);
                     }
                     else if ( (visual_location_chunk_name.length() >= "customized-point".length() && visual_location_chunk_name.substring(0,"customized-point".length()).equals( "customized-point")) ){ 		
-                      if(QnactrSimulation.taskVisualization2DEnable)sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
+                      if(sim.taskVisualization2DActive())sim.vars.taskVisualization2D.hideObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.HideComment("500");
                       World3D_Template_Driving_Method method_pointer = sim.funs.TaskTemplateFun__Get_World3D_Driving_Method_Object();
                       method_pointer.Visual_Attention_Location_World3D_ID = visual_location_chunk_name.substring("customized-point".length() + 1); // "customized-point-";
                     }
@@ -4649,7 +4649,7 @@ public class ServerLogics {
                         Chunk visual_location_chunk = (Chunk) sim.vars.centralParametersModule.Chunks.get(visual_location_chunk_name);
                         double x = sim.vars.animatorModule.Visual_Attention_Offset_Screen_X + Double.parseDouble( sim.funs.ChunkFun__Get_Chunk_Slot_Value(visual_location_chunk, "screen-x") ) ;
                         double y = sim.vars.animatorModule.Visual_Attention_Offset_Screen_Y + Double.parseDouble( sim.funs.ChunkFun__Get_Chunk_Slot_Value(visual_location_chunk, "screen-y") ) ;
-                        if(QnactrSimulation.taskVisualization2DEnable){
+                        if(sim.taskVisualization2DActive()){
                           sim.vars.taskVisualization2D.showObject(sim.vars.taskVisualization2D.visualAttentionCircleID); //Animator.ShowComment("500"); Animator.MoveCommentToTop ("500");
                           sim.vars.taskVisualization2D.setDynamicObjectLocation(sim.vars.taskVisualization2D.visualAttentionCircleID, (int)x, (int)y); // Animator.MoveComment ("500", x , y  );
                         }
@@ -8271,7 +8271,7 @@ public class ServerLogics {
                   Entity.Response_Item = a_response;
                   
                   //prepare cursor visualization
-                  if(sim.vars.animatorModule.Show_Animator && QnactrSimulation.taskVisualization2DEnable){
+                  if(sim.vars.animatorModule.Show_Animator && sim.taskVisualization2DActive()){
                     
                     sim.vars.taskVisualization2D.showObject(sim.vars.taskVisualization2D.mouseCursorID); //Animator.ShowImage ("501");  Animator.MoveImageToTop("501");
                     sim.vars.taskVisualization2D.setDynamicObjectLocation(sim.vars.taskVisualization2D.mouseCursorID, new_cursor_x, new_cursor_y); // Animator.PlaceImage("501", new_cursor_x, new_cursor_y); //this is better than MoveImage, which needs too long time to be able shown during the simulation.
@@ -8338,7 +8338,7 @@ public class ServerLogics {
                     Entity.Response_Item = a_response;
                     
                     //prepare hand visualization
-                    if(sim.vars.animatorModule.Show_Animator && QnactrSimulation.taskVisualization2DEnable){
+                    if(sim.vars.animatorModule.Show_Animator && sim.taskVisualization2DActive()){
                       
                     	//TODO, change picture to a left/right hand
                     	//currently, use mouse cursor picture

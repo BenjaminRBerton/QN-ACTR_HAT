@@ -683,9 +683,15 @@ public class Simulation {
 	 */
 	public void run() throws Exception {
 		if (initialized) {
-			//runs the simulation
-			NetSystem.start();
-			finished = true;
+			QnactrSimulation replayOwner = QnactrSimulation.recordRunReplay && qnactrSims.length > 0
+					? qnactrSims[0] : null;
+			try {
+				if (replayOwner != null) replayOwner.startReplayRecording();
+				NetSystem.start();
+				finished = true;
+			} finally {
+				if (replayOwner != null) replayOwner.stopReplayRecording(finished && !NetSystem.isRunning());
+			}
 
 		  //JOptionPane.showMessageDialog(null, "run()", "Simulation.java", JOptionPane.INFORMATION_MESSAGE); //CAO
 			

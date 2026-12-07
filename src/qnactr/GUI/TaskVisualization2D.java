@@ -9,6 +9,7 @@ import java.awt.Paint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -20,6 +21,7 @@ import javax.swing.JPanel;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 
+import qnactr.replay.RunReplayRecorder;
 import qnactr.sim.GlobalUtilities;
 import qnactr.sim.ImageResources;
 import qnactr.sim.QnactrSimulation;
@@ -71,6 +73,171 @@ public class TaskVisualization2D extends JPanel
   private final Deque<Fixation> fixations = new ArrayDeque<>();
   private final Deque<Saccade> saccades = new ArrayDeque<>();
   private Fixation activeFixation;
+  private RunReplayRecorder recorder;
+  private boolean captureOnly;
+  private boolean replay;
+  private long replayNanos;
+
+  public synchronized void configureRecording(RunReplayRecorder recorder, boolean captureOnly) {
+    this.recorder = recorder;
+    this.captureOnly = captureOnly;
+    if (recorder != null) {
+      for (String id : currentAllObjects.keySet()) recordObject(id);
+    }
+  }
+
+  private void recordObject(String id) {
+    if (recorder == null || !recorder.isAccepting()) return;
+    Object object = currentAllObjects.get(id);
+    if (object instanceof TV2DLabel label) {
+      recorder.record("scene.put", new SceneObject(id, "label", label.locX, label.locY, 0, 0,
+          label.background, label.hide, label.text));
+      return;
+    }
+    DynamicVisualObjects item = (DynamicVisualObjects) object;
+    String type;
+    String value = null;
+    int width = 0;
+    int height = 0;
+    if (item instanceof DynamicText label) {
+      type = "text";
+      value = label.text;
+    } else if (item instanceof DynamicImage image) {
+      // The cursor is the only dynamic bitmap used by the model.
+      if (!id.equals(mouseCursorID)) return;
+      type = "cursor";
+      width = image.displayWidth;
+      height = image.displayHeight;
+    } else if (item instanceof DynamicRect rect) {
+      type = "rect";
+      width = rect.displayWidth;
+      height = rect.displayHeight;
+    } else if (item instanceof DynamicOval oval) {
+      type = id.equals(visualAttentionCircleID) ? "attention" : "oval";
+      width = oval.displayWidth;
+      height = oval.displayHeight;
+    } else if (item instanceof DynamicLine line) {
+      type = "line";
+      width = line.displayWidth;
+      height = line.displayHeight;
+    } else {
+      return;
+    }
+    recorder.record("scene.put", new SceneObject(id, type, item.locX, item.locY, width, height,
+        item.color, item.hide, value));
+  }
+
+  public static final class SceneObject {
+    private final String id;
+    private final String type;
+    private final int x;
+    private final int y;
+    private final int width;
+    private final int height;
+    private final Integer color;
+    private final boolean hidden;
+    private final String text;
+
+    private SceneObject(String id, String type, int x, int y, int width, int height,
+                        Color color, boolean hidden, String text) {
+      this.id = id;
+      this.type = type;
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+      this.color = color == null ? null : color.getRGB();
+      this.hidden = hidden;
+      this.text = text;
+    }
+  }
+
+  public synchronized void resetReplay() {
+    if (!replay) setToolTipText("");
+    replay = true;
+    replayNanos = 0;
+    trailRefreshTimer.stop();
+    currentAllObjects.clear();
+    currentDynamicObjects.clear();
+    fixations.clear();
+    saccades.clear();
+    activeFixation = null;
+  }
+
+  public synchronized void setReplayTime(double time) {
+    replayNanos = Math.round(time * NANOS_PER_SECOND);
+    expireAttentionHistory(replayNanos);
+  }
+
+  public synchronized void applyReplayObject(SceneObject state) {
+    Color color = state.color == null ? null : new Color(state.color, true);
+    if ("label".equals(state.type)) {
+      TV2DLabel label = new TV2DLabel(state.text, state.x, state.y);
+      label.ID = state.id;
+      label.background = color;
+      label.hide = state.hidden;
+      currentAllObjects.put(state.id, label);
+      return;
+    }
+    DynamicVisualObjects object = switch (state.type) {
+      case "text" -> new DynamicText(state.text, state.x, state.y);
+      case "cursor" -> new DynamicImage(ImageResources.biMouseCursor, state.x, state.y, state.width, state.height);
+      case "rect" -> new DynamicRect(state.x, state.y, state.width, state.height);
+      case "attention", "oval" -> new DynamicOval(state.x, state.y, state.width, state.height);
+      case "line" -> new DynamicLine(state.x, state.y, state.width, state.height);
+      default -> throw new IllegalArgumentException("Unknown replay object " + state.type);
+    };
+    object.ID = state.id;
+    object.hide = state.hidden;
+    if (color != null) object.color = color;
+    currentAllObjects.put(state.id, object);
+    currentDynamicObjects.put(state.id, object);
+    if ("attention".equals(state.type)) {
+      visualAttentionCircleID = state.id;
+      if (state.hidden) endAttentionFixation();
+      else updateAttentionFixation(state.x, state.y);
+    }
+  }
+
+  public synchronized void removeReplayObject(String id) {
+    currentAllObjects.remove(id);
+    currentDynamicObjects.remove(id);
+    if (id.equals(visualAttentionCircleID)) endAttentionFixation();
+  }
+
+  @Override
+  public synchronized String getToolTipText(MouseEvent event) {
+    if (!replay) return super.getToolTipText(event);
+    double scale = Math.min((double) getWidth() / LOGICAL_WIDTH, (double) getHeight() / LOGICAL_HEIGHT);
+    if (scale <= 0) return null;
+    double x = (event.getX() - (getWidth() - LOGICAL_WIDTH * scale) / 2.0) / scale;
+    double y = (event.getY() - (getHeight() - LOGICAL_HEIGHT * scale) / 2.0) / scale;
+    if (activeFixation != null
+        && Math.hypot(x - winX1 - activeFixation.x, y - winY1 - activeFixation.y)
+            <= ATTENTION_MARKER_DIAMETER / 2.0) {
+      return "Visual attention (" + activeFixation.x + ", " + activeFixation.y + ")";
+    }
+    for (Object object : currentAllObjects.values()) {
+      if (object instanceof TV2DLabel label && !label.hide
+          && nearText(x, y, label.locX, label.locY, label.text)) {
+        return label.text;
+      }
+      if (object instanceof DynamicText label && !label.hide
+          && nearText(x, y, label.locX + winX1, label.locY + winY1, label.text)) {
+        return label.text + " (" + label.locX + ", " + label.locY + ")";
+      }
+    }
+    return null;
+  }
+
+  private boolean nearText(double x, double y, int textX, int textY, String value) {
+    return x >= textX && x <= textX + value.length() * defaultWidthPerChar
+        && Math.abs(y - textY) <= defaultHeightPerChar + 2;
+  }
+
+  private long animationTime() {
+    return replay ? replayNanos : System.nanoTime();
+  }
   private final Timer trailRefreshTimer = new Timer(TRAIL_REFRESH_MILLISECONDS, event -> {
     synchronized (TaskVisualization2D.this) {
       if (!isShowing()) {
@@ -82,7 +249,7 @@ public class TaskVisualization2D extends JPanel
         ((Timer) event.getSource()).stop();
       }
     }
-    repaint();
+    if (!captureOnly) repaint();
   });
 
   public int objectCounter = 0;
@@ -116,7 +283,7 @@ public class TaskVisualization2D extends JPanel
     addHierarchyListener(event -> {
       if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
       synchronized (TaskVisualization2D.this) {
-        if (isShowing() && (activeFixation != null || !fixations.isEmpty() || !saccades.isEmpty())) {
+        if (!replay && isShowing() && (activeFixation != null || !fixations.isEmpty() || !saccades.isEmpty())) {
           trailRefreshTimer.start();
         } else {
           trailRefreshTimer.stop();
@@ -190,7 +357,7 @@ public class TaskVisualization2D extends JPanel
         }
       }
 
-      paintAttentionTrail(scaled, System.nanoTime());
+      paintAttentionTrail(scaled, animationTime());
 
       Iterator<Entry<String, DynamicVisualObjects>> itrEntires = currentDynamicObjects.entrySet().iterator();
       while(itrEntires.hasNext()){
@@ -277,7 +444,7 @@ public class TaskVisualization2D extends JPanel
   }
 
   private void updateAttentionFixation(int x, int y) {
-    long now = System.nanoTime();
+    long now = animationTime();
     expireAttentionHistory(now);
     if (activeFixation != null && activeFixation.x == x && activeFixation.y == y) return;
     if (activeFixation != null) {
@@ -286,12 +453,12 @@ public class TaskVisualization2D extends JPanel
     }
     activeFixation = new Fixation(x, y, now);
     fixations.addLast(activeFixation);
-    if (!trailRefreshTimer.isRunning()) trailRefreshTimer.start();
+    if (!replay && isShowing() && !trailRefreshTimer.isRunning()) trailRefreshTimer.start();
   }
 
   private void endAttentionFixation() {
     if (activeFixation != null) {
-      activeFixation.endedAt = System.nanoTime();
+      activeFixation.endedAt = animationTime();
       activeFixation = null;
     }
   }
@@ -314,6 +481,7 @@ public class TaskVisualization2D extends JPanel
       this.text = text;
       this.locX = locX;
       this.locY = locY;
+      if (replay) return;
       objectCounter++;
       ID = String.valueOf(objectCounter);
       currentAllObjects.put(ID, this);
@@ -346,7 +514,8 @@ public class TaskVisualization2D extends JPanel
    */
   public synchronized String createStaticText(String text, int locX, int locY){
     TV2DLabel label = new TV2DLabel (text, locX, locY);
-    repaint();
+    recordObject(label.ID);
+    if (!captureOnly) repaint();
     return label.ID;
   }
   
@@ -359,13 +528,15 @@ public class TaskVisualization2D extends JPanel
   public synchronized void setStaticTextString (String ID, String newText){
     TV2DLabel label = (TV2DLabel)currentAllObjects.get(ID);
     label.text = newText;
-    repaint();
+    recordObject(ID);
+    if (!captureOnly) repaint();
   }
   
   public synchronized void setStaticTextBackgroundColor(String ID, Color color){
     TV2DLabel label = (TV2DLabel)currentAllObjects.get(ID);
     label.background = color;
-    repaint();
+    recordObject(ID);
+    if (!captureOnly) repaint();
   }
   
   
@@ -381,6 +552,7 @@ public class TaskVisualization2D extends JPanel
     boolean hide = false;
     
     public DynamicVisualObjects() {
+      if (replay) return;
       objectCounter++;
       ID = String.valueOf(objectCounter);
       currentAllObjects.put(ID, this);
@@ -522,7 +694,8 @@ public class TaskVisualization2D extends JPanel
    */
   public synchronized String createDynamicText (String text, int x, int y){
     DynamicText dt = new DynamicText (text, x, y);
-    repaint();
+    recordObject(dt.ID);
+    if (!captureOnly) repaint();
     //System.out.println("TaskVisualization2D createDynamicText text: " + text);
     return dt.ID;
   }
@@ -538,45 +711,52 @@ public class TaskVisualization2D extends JPanel
    */
   public synchronized String createDynamicImage (BufferedImage bi, int x, int y, int w, int h){
     DynamicImage di = new DynamicImage (bi, x, y, w, h);
-    repaint();
+    recordObject(di.ID);
+    if (!captureOnly) repaint();
     //System.out.println("TaskVisualization2D createDynamicImage ");
     return di.ID;
   }
   
   public synchronized String createDynamicLine (int x, int y, int w, int h){
     DynamicLine dl = new DynamicLine (x, y, w, h);
-    repaint();
+    recordObject(dl.ID);
+    if (!captureOnly) repaint();
     return dl.ID;
   }
   
   public synchronized String createDynamicLine (int x, int y, int w, int h, Color color){
     DynamicLine dl = new DynamicLine (x, y, w, h, color);
-    repaint();
+    recordObject(dl.ID);
+    if (!captureOnly) repaint();
     return dl.ID;
   }
   
   
   public synchronized String createDynamicOval (int x, int y, int w, int h){
     DynamicOval dyo = new DynamicOval (x, y, w, h);
-    repaint();
+    recordObject(dyo.ID);
+    if (!captureOnly) repaint();
     return dyo.ID;
   }
   
   public synchronized String createDynamicOval (int x, int y, int w, int h, Color color){
     DynamicOval dyo = new DynamicOval (x, y, w, h, color);
-    repaint();
+    recordObject(dyo.ID);
+    if (!captureOnly) repaint();
     return dyo.ID;
   }
   
   public synchronized String createDynamicRect (int x, int y, int w, int h){
     DynamicRect drect = new DynamicRect (x, y, w, h);
-    repaint();
+    recordObject(drect.ID);
+    if (!captureOnly) repaint();
     return drect.ID;
   }
   
   public synchronized String createDynamicRect (int x, int y, int w, int h, Color color){
     DynamicRect drect = new DynamicRect (x, y, w, h, color);
-    repaint();
+    recordObject(drect.ID);
+    if (!captureOnly) repaint();
     return drect.ID;
   }
   
@@ -587,8 +767,9 @@ public class TaskVisualization2D extends JPanel
     }
     
     DynamicText dt = (DynamicText)currentDynamicObjects.get(ID);
-    dt.color = GlobalUtilities.colorStringToColorType(colorString);    
-    repaint();
+    dt.color = GlobalUtilities.colorStringToColorType(colorString);
+    recordObject(ID);
+    if (!captureOnly) repaint();
   }
   
   public synchronized void setDynamicObjectLocation (String ID, int x, int y){
@@ -598,8 +779,9 @@ public class TaskVisualization2D extends JPanel
     }
     currentDynamicObjects.get(ID).locX = x;
     currentDynamicObjects.get(ID).locY = y;
-    if (ID.equals(visualAttentionCircleID)) updateAttentionFixation(x, y);
-    repaint();
+    if (!captureOnly && ID.equals(visualAttentionCircleID)) updateAttentionFixation(x, y);
+    recordObject(ID);
+    if (!captureOnly) repaint();
   }
   
   //============= general methods for all Objects   
@@ -612,7 +794,8 @@ public class TaskVisualization2D extends JPanel
     
     currentDynamicObjects.remove(ID);
     currentAllObjects.remove(ID);
-    repaint();
+    if (recorder != null) recorder.record("scene.remove", ID);
+    if (!captureOnly) repaint();
   }
   
   public synchronized void hideObject(String ID){
@@ -632,9 +815,10 @@ public class TaskVisualization2D extends JPanel
       currentDynamicObjects.get(ID).hide = true;
     }
 
-    if (ID.equals(visualAttentionCircleID)) endAttentionFixation();
+    if (!captureOnly && ID.equals(visualAttentionCircleID)) endAttentionFixation();
+    recordObject(ID);
     
-    repaint();
+    if (!captureOnly) repaint();
   }
   
   public synchronized void showObject(String ID){
@@ -653,7 +837,8 @@ public class TaskVisualization2D extends JPanel
       }
       currentDynamicObjects.get(ID).hide = false;
     }
+    recordObject(ID);
     
-    repaint();
+    if (!captureOnly) repaint();
   }
 }

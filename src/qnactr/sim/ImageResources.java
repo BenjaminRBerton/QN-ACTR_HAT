@@ -20,12 +20,12 @@ public class ImageResources
     
     try
     {
-      biVisual = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/Visual.jpg" ));
-      biAudio = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/Audio.jpg" ));
-      biVocal = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/Vocal.jpg" ));
-      biLeftHand = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/LeftHand.jpg" ));
-      biRightHand = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/RightHand.jpg" ));
-      biMouseCursor = ImageIO.read ( new URL( GlobalUtilities.getQNJProjectURI().toString() + "QN-ACTR/ImageResources/MouseCursor.png" ));
+      biVisual = read("Visual.jpg");
+      biAudio = read("Audio.jpg");
+      biVocal = read("Vocal.jpg");
+      biLeftHand = read("LeftHand.jpg");
+      biRightHand = read("RightHand.jpg");
+      biMouseCursor = read("MouseCursor.png");
       
     } catch (MalformedURLException e)
     {
@@ -38,5 +38,10 @@ public class ImageResources
     }
     
     
+  }
+  private static BufferedImage read(String name) throws IOException {
+    URL bundled = ImageResources.class.getResource("/ImageResources/" + name);
+    if (bundled != null) return ImageIO.read(bundled);
+    return ImageIO.read(new URL(GlobalUtilities.getQNJProjectURI() + "QN-ACTR/ImageResources/" + name));
   }
 }

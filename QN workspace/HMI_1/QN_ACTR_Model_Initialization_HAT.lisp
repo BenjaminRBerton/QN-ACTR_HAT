@@ -1682,7 +1682,7 @@
     atc-attention   decode
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-24r-decode-atc :u 2002)
+(spp t-i-tars-takeoff-request-24r-decode-atc :u 2000)
 (p t-i-tars-takeoff-request-24r-defer-atc
    =goal>
     isa             task
@@ -1717,7 +1717,7 @@
     atc-attention   decode
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-24l-decode-atc :u 2002)
+(spp t-i-tars-takeoff-request-24l-decode-atc :u 2000)
 (p t-i-tars-takeoff-request-24l-defer-atc
    =goal>
     isa             task
@@ -1752,7 +1752,7 @@
     atc-attention   decode
     stage           tars-encoded-complete
 )
-(spp t-i-tars-takeoff-request-06r-decode-atc :u 2002)
+(spp t-i-tars-takeoff-request-06r-decode-atc :u 2000)
 (p t-i-tars-takeoff-request-06r-defer-atc
    =goal>
     isa             task
@@ -6724,7 +6724,7 @@
     tars-attention  defer
     stage           6-1
 )
-(spp t-i-x-6-choose-to-defer-tars :u 1)
+(spp t-i-x-6-choose-to-defer-tars :u 2)
 
 ;; ELSE IF NOT TASK WAITING AND THE TASK REPRESENTATION FORMED IS DIFFERENT FROM GOAL
 ;; THEN PROCEED TO NEXT STEPS TO READ TASK ALLOCATION INFORMATION
@@ -8001,7 +8001,7 @@
     crosscheck-observation nil
     =temporal>
     isa                 time
-    >=ticks             50
+    >=ticks             30
 ==>
     +temporal>
     isa                 clear
@@ -12743,8 +12743,8 @@
         name        agent-set-double
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   12
-        finish-duration      12.050
+        execution-duration   2
+        finish-duration      2.050
         para-1               throttle
         para-2               0.1
         para-3
@@ -16756,7 +16756,7 @@
     stage               waiting-for-flaps-retraction
 )
 
-(p t-i-flaps-handle-up-poll-after-50-ticks
+(p t-i-flaps-handle-up-poll-after-30-ticks
     =goal>
     isa                 task
     task-object         flap-handle
@@ -16766,7 +16766,7 @@
     stage               waiting-for-flaps-retraction
     =temporal>
     isa                 time
-    >=ticks             50
+    >=ticks             30
     ?imaginal>
     state               free
 !bind! =value (read_input flaps)

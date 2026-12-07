@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Human-in-the-Loop movement timings from summary.csv to the HAT model.
+"""Apply movement timings and stochastic parameters from summary.csv.
 
 Edit observation rows (or replace the CSV with a fresh export) and run this
 script again. To add an observation for an uncovered model row, fill in its
@@ -7,6 +7,7 @@ mean_s and n. For actions without a human mean, edit model_execution_s.
 Finish duration is derived from execution duration plus 0.050 seconds.
 Production names may omit the t-e-/t-i- tag. The :N suffix on an action
 selects the Nth manual request for that production, in model order.
+For parameter rows, edit parameter_value and run the same command.
 """
 
 import argparse
@@ -30,6 +31,7 @@ REPORT_FIELDS = (
     "lisp_status", "lisp_line", "command", "para_1", "para_2", "para_3", "para_4",
     *(f"model_{duration}_s" for duration in DURATIONS),
     "row_type", "calibration_status", "calibration_source", "timing_changes",
+    "parameter_group", "parameter", "parameter_value",
 )
 TOKENS = re.compile(
     r'(?P<comment>;[^\r\n]*|#\|.*?\|#)|"(?:\\.|[^"\\])*"|[()]|'
@@ -37,6 +39,88 @@ TOKENS = re.compile(
     re.DOTALL,
 )
 BUFFER = re.compile(r"[=+!?-][^\s]*[>!]")
+PARAMETER_FORMS = re.compile(
+    r"^\(sgp(?=\s)(?P<globals>[^)]*)\)"
+    r"|^\(spp\s+(?:(?P<production>[^:\s()]+)\s+)?(?P<settings>:[^\r\n)]*)\)",
+    re.MULTILINE,
+)
+PARAMETER_VALUE = re.compile(r"(?P<name>:[\w-]+)\s+(?P<value>[^\s();]+)")
+# Each group contains the two productions that compete at the same decision.
+SHORTCUT_CHOICES = (
+    ("Engine anti-ice to windshield anti-ice",
+     "t-e-engine-anti-ice-take-shortcut", "t-e-engine-anti-ice-decline-shortcut"),
+    ("Passenger safety to lighting",
+     "t-e-pax-safety-take-shortcut", "t-e-pax-safety-decline-shortcut"),
+    ("Fire warning test to fire lights",
+     "t-e-fire-warn-shortcut-start-engine-fire-lights",
+     "t-e-fire-warn-decline-shortcut-engine-fire-lights"),
+    ("Pitot-static to engine anti-ice (auto-checked)",
+     "t-i-pitot-static-autochecked-continue-engine-anti-ice",
+     "t-i-pitot-static-autochecked-decline-engine-anti-ice"),
+    ("Pitot-static to engine anti-ice (checked)",
+     "t-e-pitot-static-checked-continue-engine-anti-ice",
+     "t-e-pitot-static-checked-decline-engine-anti-ice"),
+    ("Immediate actions to fuel boost (checked)",
+     "t-e-imm-act-items-checked-continue-fuel-boost",
+     "t-e-imm-act-items-checked-decline-fuel-boost"),
+    ("Fuel boost to bottle (auto-checked)",
+     "t-i-fuel-boost-autochecked-continue-illuminated-bottle",
+     "t-i-fuel-boost-autochecked-decline-illuminated-bottle"),
+    ("Fuel boost to bottle (bottle row displayed)",
+     "t-i-fuel-boost-autochecked-bottle-current",
+     "t-i-fuel-boost-autochecked-decline-bottle-current"),
+    ("Fuel boost to bottle (checked)",
+     "t-e-fuel-boost-checked-continue-illuminated-bottle",
+     "t-e-fuel-boost-checked-decline-illuminated-bottle"),
+    ("Bottle to fire warning test (auto-checked)",
+     "t-i-bottle-autochecked-continue-fire-warn-test",
+     "t-i-bottle-autochecked-decline-fire-warn-test"),
+    ("Bottle to fire warning test (checked)",
+     "t-e-bottle-checked-continue-fire-warn-test",
+     "t-e-bottle-checked-decline-fire-warn-test"),
+    ("Windshield anti-ice to passenger safety (new task)",
+     "t-i-windshield-autochecked-new-task-continue-pax-safety",
+     "t-i-windshield-autochecked-new-task-decline-pax-safety"),
+    ("Windshield anti-ice to passenger safety (new value)",
+     "t-i-windshield-autochecked-new-value-continue-pax-safety",
+     "t-i-windshield-autochecked-new-value-decline-pax-safety"),
+    ("Windshield anti-ice to passenger safety (checked)",
+     "t-e-windshield-checked-continue-pax-safety",
+     "t-e-windshield-checked-decline-pax-safety"),
+    ("Autopilot speed to heading (auto-checked)",
+     "t-i-autopilot-spd-autochecked-continue-hdg",
+     "t-i-autopilot-spd-autochecked-decline-hdg"),
+    ("Autopilot speed to heading (checked)",
+     "t-e-autopilot-spd-checked-continue-hdg",
+     "t-e-autopilot-spd-checked-decline-hdg"),
+    ("Autopilot heading to engage (auto-checked)",
+     "t-i-autopilot-hdg-autochecked-continue-engage",
+     "t-i-autopilot-hdg-autochecked-decline-engage"),
+    ("Autopilot heading to engage (checked)",
+     "t-e-autopilot-hdg-checked-continue-engage",
+     "t-e-autopilot-hdg-checked-decline-engage"),
+)
+STOCHASTIC_PARAMETERS = {
+    ("t-i-x-7-decide-crosscheck", ":u"): "Crosscheck choice",
+    ("t-i-x-7-no-crosscheck", ":u"): "Crosscheck choice",
+    ("t-i-x-6-choose-to-attend-tars", ":u"): "Attend or defer TARS",
+    ("t-i-x-6-choose-to-defer-tars", ":u"): "Attend or defer TARS",
+    ("takeoff-clearance-decode-atc", ":u"): "Decode or defer ATC",
+    ("takeoff-clearance-defer-atc", ":u"): "Decode or defer ATC",
+    ("sgp", ":egs"): "Noise and learning",
+    ("sgp", ":ul"): "Noise and learning",
+    ("sgp", ":alpha"): "Noise and learning",
+    **{
+        (production, ":u"): f"Shortcut: {group}"
+        for group, take, decline in SHORTCUT_CHOICES
+        for production in (take, decline)
+    },
+}
+TAKEOFF_ATC_ALIASES = {
+    f"t-i-tars-takeoff-request-{runway}-{choice}-atc": f"takeoff-clearance-{choice}-atc"
+    for runway in ("24r", "24l", "06r")
+    for choice in ("decode", "defer")
+}
 
 
 @dataclass
@@ -139,6 +223,8 @@ def match_timings(rows, actions):
     observations = []
     csv_values = defaultdict(list)
     for row in rows:
+        if row.get("row_type") == "parameter":
+            continue
         label = row["action"].strip()
         ordinal = re.search(r":([1-9]\d*)$", label)
         index = int(ordinal[1]) if ordinal else 1
@@ -227,6 +313,83 @@ def calibrate(source, actions, means, overrides, sources):
     return source, report
 
 
+def calibrate_parameters(source, rows):
+    overrides = {}
+    for row in rows:
+        if row.get("row_type") != "parameter":
+            continue
+        key = (row["model_production"].strip() or "sgp", row["parameter"].strip())
+        if key not in STOCHASTIC_PARAMETERS:
+            raise ValueError(f"Parameter is not editable: {row['action']}")
+        if key in overrides:
+            raise ValueError(f"Duplicate parameter row: {row['action']}")
+        overrides[key] = row["parameter_value"].strip()
+
+    edits = []
+    report = {}
+    seen = set()
+    uncommented = re.sub(
+        TOKENS,
+        lambda token: re.sub(r"[^\r\n]", " ", token.group()) if token["comment"] else token.group(),
+        source,
+    )
+    for form in PARAMETER_FORMS.finditer(uncommented):
+        globals_block = form["globals"] is not None
+        section = "globals" if globals_block else "settings"
+        production = "sgp" if globals_block else form["production"]
+        scope = TAKEOFF_ATC_ALIASES.get(production, production)
+        for setting in PARAMETER_VALUE.finditer(form[section]):
+            name, before = setting["name"], setting["value"]
+            key = (scope, name)
+            if key not in STOCHASTIC_PARAMETERS:
+                continue
+            actual = (production, name)
+            if actual in seen:
+                raise ValueError(f"Multiple model definitions for {production}{name}")
+            seen.add(actual)
+            action = f"{scope}{name}"
+            after = overrides.get(key, before)
+            if name == ":ul":
+                if after not in {"t", "nil"}:
+                    raise ValueError(f"{action} must be t or nil")
+            else:
+                number = Decimal(after)
+                if (not number.is_finite() or (name == ":egs" and number < 0)
+                        or (name == ":alpha" and not 0 <= number <= 1)):
+                    raise ValueError(f"Invalid value for {action}: {after}")
+                after = format(number, "f") if after != before else before
+            start = form.start(section) + setting.start("value")
+            end = form.start(section) + setting.end("value")
+            if before != after:
+                edits.append((start, end, after))
+            if key in report:
+                if Decimal(report[key]["parameter_value"]) != Decimal(after):
+                    raise ValueError(f"Runway values differ for {action}. Set a shared CSV value.")
+                continue
+            report[key] = {
+                "action": action,
+                "production": scope,
+                "model_production": "" if globals_block else scope,
+                "lisp_status": "current",
+                "lisp_line": source.count("\n", 0, start) + 1,
+                "row_type": "parameter",
+                "parameter_group": STOCHASTIC_PARAMETERS[key],
+                "parameter": name,
+                "parameter_value": after,
+            }
+            if scope != production:
+                report[key]["source_productions"] = " | ".join(
+                    alias for alias, shared in TAKEOFF_ATC_ALIASES.items() if shared == scope
+                )
+    expected = set(STOCHASTIC_PARAMETERS) - {(scope, ":u") for scope in TAKEOFF_ATC_ALIASES.values()}
+    expected.update((production, ":u") for production in TAKEOFF_ATC_ALIASES)
+    if missing := expected - seen:
+        raise ValueError(f"Parameters not found in model: {sorted(missing)}")
+    for start, end, value in reversed(edits):
+        source = source[:start] + value + source[end:]
+    return source, [report[key] for key in STOCHASTIC_PARAMETERS], len(edits)
+
+
 def replace_text(path, content):
     """Replace one file atomically, keeping its existing permissions."""
     mode = stat.S_IMODE(path.stat().st_mode)
@@ -250,6 +413,7 @@ def run(csv_path, model_path):
     fields, rows = read_timing_rows(csv_path)
     observations, means, overrides, sources = match_timings(rows, actions)
     model, report = calibrate(original, actions, means, overrides, sources)
+    model, parameters, parameter_changes = calibrate_parameters(model, rows)
 
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=fields)
@@ -263,6 +427,7 @@ def run(csv_path, model_path):
                 **report[key], "row_type": "model", "action": key,
                 "production": action.production,
             })
+    writer.writerows(parameters)
 
     if original != model:
         replace_text(model_path, model)
@@ -273,6 +438,7 @@ def run(csv_path, model_path):
     print(f"{len(actions)} manual actions: {len(means)} use human means, "
           f"{len(overrides)} use CSV execution values, {changed} actions changed "
           f"({human_changes} with human means, {csv_changes} with CSV values).")
+    print(f"{len(parameters)} stochastic parameters: {parameter_changes} changed.")
 
 
 def main():

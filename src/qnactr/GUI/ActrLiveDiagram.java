@@ -38,6 +38,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.ToolTipManager;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import qnactr.replay.RunReplayRecorder;
+
 import qnactr.objectDesigner.Chunk;
 import qnactr.objectDesigner.Audio_Module;
 import qnactr.objectDesigner.Aural_Buffer;
@@ -132,6 +136,30 @@ public class ActrLiveDiagram extends JPanel {
   private long handFinishNanos;
   private long handPhaseSinceNanos;
 
+  private volatile RunReplayRecorder recorder;
+  private boolean captureOnly;
+  private boolean replay;
+  private long replayNanos;
+  private long replayTickNanos;
+
+  public void configureRecording(RunReplayRecorder recorder, boolean captureOnly) {
+    this.captureOnly = captureOnly;
+    this.recorder = recorder;
+  }
+
+  private void record(String type, Object state) {
+    RunReplayRecorder active = recorder;
+    if (active != null) active.record(type, state);
+  }
+
+  private long animationTime() {
+    return replay ? replayNanos : System.nanoTime();
+  }
+
+  private void startThoughtTimer() {
+    if (!replay && !thoughtTimer.isRunning()) thoughtTimer.start();
+  }
+
   public ActrLiveDiagram() {
     setBackground(Color.WHITE);
     setPreferredSize(new Dimension(DESIGN_WIDTH, DESIGN_HEIGHT));
@@ -202,7 +230,10 @@ public class ActrLiveDiagram extends JPanel {
   public void updateProcedural(String stage, List<ProceduralCandidate> candidates,
                                List<ProceduralCandidate> selected, List<String> executing,
                                String lastExecuted) {
-    pendingProcedural.set(new ProceduralSnapshot(stage, candidates, selected, executing, lastExecuted));
+    ProceduralSnapshot snapshot = new ProceduralSnapshot(stage, candidates, selected, executing, lastExecuted);
+    record("actr.procedural", snapshot);
+    if (captureOnly) return;
+    pendingProcedural.set(snapshot);
     queueProceduralUpdate();
   }
 
@@ -210,16 +241,132 @@ public class ActrLiveDiagram extends JPanel {
     if (!proceduralUpdateQueued.compareAndSet(false, true)) return;
     SwingUtilities.invokeLater(() -> {
       ProceduralSnapshot latest = pendingProcedural.getAndSet(null);
-      if (latest != null) {
-        procedural = latest;
-        if (proceduralDetailsText != null && proceduralDetails != null && proceduralDetails.isDisplayable()) {
-          proceduralDetailsText.setText(latest.fullText());
-        }
-        repaint();
-      }
+      if (latest != null) applyProcedural(latest);
       proceduralUpdateQueued.set(false);
       if (pendingProcedural.get() != null) queueProceduralUpdate();
     });
+  }
+
+  private void applyProcedural(ProceduralSnapshot snapshot) {
+    procedural = snapshot;
+    if (proceduralDetailsText != null && proceduralDetails != null && proceduralDetails.isDisplayable()) {
+      proceduralDetailsText.setText(snapshot.fullText());
+    }
+    repaint();
+  }
+
+  public void resetReplay() {
+    replay = true;
+    replayNanos = 0;
+    replayTickNanos = 0;
+    thoughtTimer.stop();
+    visibleThoughts.clear();
+    pendingThoughts.clear();
+    visibleSpeech.clear();
+    pendingSpeech.clear();
+    nextThoughtNanos = 0;
+    nextSpeechNanos = 0;
+    vocalSpeaking = false;
+    clearAudioTrails();
+    clearGaze();
+    enqueueHandPhase(HandPhase.IDLE);
+    goalShade1 = 0;
+    goalShade2 = 0;
+    for (LiveBufferDisplay display : List.of(imaginal, retrieval, goal1, goal2, temporal,
+        aural, auralLocation, visual, visualLocation)) {
+      display.apply(display.initial);
+    }
+    OutputSnapshot idle = OutputSnapshot.capture("IDLE", null, null, true, true, true, true);
+    manual.apply(idle);
+    vocal.apply(idle);
+    applyProcedural(new ProceduralSnapshot("IDLE", Collections.emptyList(),
+        Collections.emptyList(), Collections.emptyList(), ""));
+  }
+
+  public void setReplayTime(double seconds) {
+    long newTime = Math.round(seconds * 1_000_000_000L);
+    // Use the live animation's 50 ms cadence on the recorded simulation clock.
+    // Cap catch-up work after long gaps with no events.
+    long step = 50_000_000L;
+    long lastTick = newTime - newTime % step;
+    replayTickNanos = Math.max(replayTickNanos, lastTick - 40 * step);
+    while (replayTickNanos < lastTick) {
+      replayTickNanos += step;
+      replayNanos = replayTickNanos;
+      advanceThoughts();
+    }
+    replayNanos = newTime;
+    advanceWords(pendingThoughts, visibleThoughts, newTime);
+    advanceWords(pendingSpeech, visibleSpeech, newTime);
+    advanceWords(pendingHearing, visibleHearing, newTime);
+  }
+
+  public void applyReplayEvent(String type, JsonElement data, Gson decoder, boolean checkpoint) {
+    switch (type) {
+      case "actr.imaginal" -> imaginal.apply(decoder.fromJson(data, BufferSnapshot.class));
+      case "actr.retrieval" -> retrieval.apply(decoder.fromJson(data, BufferSnapshot.class));
+      case "actr.temporal" -> temporal.apply(decoder.fromJson(data, BufferSnapshot.class));
+      case "actr.procedural" -> applyProcedural(decoder.fromJson(data, ProceduralSnapshot.class));
+      case "actr.goals" -> {
+        GoalPairSnapshot state = decoder.fromJson(data, GoalPairSnapshot.class);
+        goal1.apply(state.goal1);
+        goal2.apply(state.goal2);
+        goalShade1 = state.shade1;
+        goalShade2 = state.shade2;
+      }
+      case "actr.audio" -> {
+        AudioPairSnapshot state = decoder.fromJson(data, AudioPairSnapshot.class);
+        aural.apply(state.aural);
+        auralLocation.apply(state.location);
+        audioEncoding = "BUSY".equals(state.aural.state);
+        if (!state.aural.empty) {
+          if (checkpoint) lastHeardChunkName = state.aural.name;
+          else enqueueHeard(state.aural);
+        }
+        if (!state.location.empty) {
+          if (checkpoint) lastLocationChunkName = state.location.name;
+          else registerLocation(state.location);
+        }
+      }
+      case "actr.audio-reset" -> clearAudioTrails();
+      case "actr.visual" -> {
+        VisualPairSnapshot state = decoder.fromJson(data, VisualPairSnapshot.class);
+        visual.apply(state.visual);
+        visualLocation.apply(state.location);
+      }
+      case "actr.gaze" -> {
+        double[] position = decoder.fromJson(data, double[].class);
+        if (checkpoint) {
+          gazeX = position[0];
+          gazeY = position[1];
+        } else {
+          moveGaze(position[0], position[1]);
+        }
+      }
+      case "actr.gaze-reset" -> clearGaze();
+      case "actr.utilization" -> targetPupilRadius = MIN_PUPIL_RADIUS
+          + data.getAsDouble() * (MAX_PUPIL_RADIUS - MIN_PUPIL_RADIUS);
+      case "actr.manual" -> {
+        OutputSnapshot state = decoder.fromJson(data, OutputSnapshot.class);
+        manual.apply(state);
+        HandPhase phase = HandPhase.fromStage(state.stage);
+        if (phase != null) {
+          enqueueHandPhase(phase);
+          advanceHands(animationTime());
+        }
+      }
+      case "actr.vocal" -> {
+        OutputSnapshot state = decoder.fromJson(data, OutputSnapshot.class);
+        vocal.apply(state);
+        vocalSpeaking = "EXECUTION".equals(state.stage) && "speak".equals(state.command.type);
+        String phrase = state.command.slotValues.get("string");
+        if (!checkpoint && "QUEUED".equals(state.stage) && phrase != null) {
+          if ("subvocalize".equals(state.command.type)) enqueueWords(phrase, pendingThoughts, 0);
+          if ("speak".equals(state.command.type)) enqueueWords(phrase, pendingSpeech, 1);
+        }
+      }
+      default -> { }
+    }
   }
 
   private void showProceduralDetails() {
@@ -334,7 +481,10 @@ public class ActrLiveDiagram extends JPanel {
     BufferSnapshot heard = BufferSnapshot.capture(state, goalEmpty(auralChunk), auralCleared, auralChunk);
     BufferSnapshot located = BufferSnapshot.capture(state, location.Empty, locationCleared,
                                                     location.Aural_Location_Buffer_Chunk);
-    pendingAudio.set(new AudioPairSnapshot(heard, located));
+    AudioPairSnapshot snapshot = new AudioPairSnapshot(heard, located);
+    record("actr.audio", snapshot);
+    if (captureOnly) return;
+    pendingAudio.set(snapshot);
     if (!heard.empty) SwingUtilities.invokeLater(() -> enqueueHeard(heard));
     if (!located.empty) SwingUtilities.invokeLater(() -> registerLocation(located));
     queueAudioUpdate();
@@ -345,8 +495,8 @@ public class ActrLiveDiagram extends JPanel {
     lastLocationChunkName = located.name;
     String value = located.slotValues.get("location");
     if (value == null || value.isEmpty() || "nil".equalsIgnoreCase(value)) return;
-    lastAuralLocation = new ThoughtWord(value.replace('"', ' ').trim(), System.nanoTime());
-    if (!thoughtTimer.isRunning()) thoughtTimer.start();
+    lastAuralLocation = new ThoughtWord(value.replace('"', ' ').trim(), animationTime());
+    startThoughtTimer();
     repaint();
   }
 
@@ -354,7 +504,7 @@ public class ActrLiveDiagram extends JPanel {
     if ("internal".equalsIgnoreCase(heard.slotValues.get("location"))) return;
     if (heard.name.equals(lastHeardChunkName)) return;
     lastHeardChunkName = heard.name;
-    lastHeardNanos = System.nanoTime();
+    lastHeardNanos = animationTime();
     String content = heard.slotValues.get("content");
     if (content == null || content.isEmpty() || "nil".equalsIgnoreCase(content)) {
       content = heard.slotValues.get("value");
@@ -369,17 +519,21 @@ public class ActrLiveDiagram extends JPanel {
   }
 
   public void resetAudioTrails() {
-    SwingUtilities.invokeLater(() -> {
-      visibleHearing.clear();
-      pendingHearing.clear();
-      lastHeardChunkName = "";
-      lastLocationChunkName = "";
-      lastAuralLocation = null;
-      nextHearingNanos = 0L;
-      lastHeardNanos = 0L;
-      audioEncoding = false;
-      repaint();
-    });
+    record("actr.audio-reset", null);
+    if (captureOnly) return;
+    SwingUtilities.invokeLater(this::clearAudioTrails);
+  }
+
+  private void clearAudioTrails() {
+    visibleHearing.clear();
+    pendingHearing.clear();
+    lastHeardChunkName = "";
+    lastLocationChunkName = "";
+    lastAuralLocation = null;
+    nextHearingNanos = 0L;
+    lastHeardNanos = 0L;
+    audioEncoding = false;
+    repaint();
   }
 
   private void queueAudioUpdate() {
@@ -390,7 +544,7 @@ public class ActrLiveDiagram extends JPanel {
         aural.apply(latest.aural);
         auralLocation.apply(latest.location);
         audioEncoding = "BUSY".equals(latest.aural.state);
-        if (audioEncoding && !thoughtTimer.isRunning()) thoughtTimer.start();
+        if (audioEncoding) startThoughtTimer();
         repaint();
       }
       audioUpdateQueued.set(false);
@@ -418,10 +572,13 @@ public class ActrLiveDiagram extends JPanel {
         : location.Empty ? null : location.Requested ? "REQUESTED"
         : location.Unrequested ? "STUFFED" : "UNKNOWN";
     Chunk visualChunk = buffer.Visual_Buffer_Chunk;
-    pendingVisual.set(new VisualPairSnapshot(
+    VisualPairSnapshot snapshot = new VisualPairSnapshot(
         BufferSnapshot.capture(visualState, goalEmpty(visualChunk), visualCleared, visualChunk),
         BufferSnapshot.capture(locationState, location.Empty, locationCleared,
-                               location.Visual_Location_Buffer_Chunk, origin)));
+                               location.Visual_Location_Buffer_Chunk, origin));
+    record("actr.visual", snapshot);
+    if (captureOnly) return;
+    pendingVisual.set(snapshot);
     queueVisualUpdate();
   }
 
@@ -433,39 +590,46 @@ public class ActrLiveDiagram extends JPanel {
       if (!Double.isFinite(x) || !Double.isFinite(y)) return;
       double mirroredX = clamp(1.0 - 2.0 * x / screenWidth);
       double normalizedY = clamp(2.0 * y / screenHeight - 1.0);
-      SwingUtilities.invokeLater(() -> moveGaze(mirroredX, normalizedY));
+      if (recorder != null) record("actr.gaze", new double[] {mirroredX, normalizedY});
+      if (!captureOnly) SwingUtilities.invokeLater(() -> moveGaze(mirroredX, normalizedY));
     } catch (NumberFormatException ignored) {
       // World-space attention targets have no screen coordinates to draw.
     }
   }
 
   public void resetGaze() {
-    SwingUtilities.invokeLater(() -> {
-      gazeTrail.clear();
-      gazeX = 0.0;
-      gazeY = 0.0;
-      pupilRadius = MIN_PUPIL_RADIUS;
-      targetPupilRadius = MIN_PUPIL_RADIUS;
-      repaint();
-    });
+    record("actr.gaze-reset", null);
+    if (captureOnly) return;
+    SwingUtilities.invokeLater(this::clearGaze);
+  }
+
+  private void clearGaze() {
+    gazeTrail.clear();
+    gazeX = 0.0;
+    gazeY = 0.0;
+    pupilRadius = MIN_PUPIL_RADIUS;
+    targetPupilRadius = MIN_PUPIL_RADIUS;
+    repaint();
   }
 
   public void updateOverallUtilization(double utilization) {
     if (!Double.isFinite(utilization)) return;
     double normalized = Math.max(0.0, Math.min(1.0, utilization));
+    if (recorder != null) record("actr.utilization", normalized);
+    if (captureOnly) return;
     SwingUtilities.invokeLater(() -> {
       targetPupilRadius = MIN_PUPIL_RADIUS
           + normalized * (MAX_PUPIL_RADIUS - MIN_PUPIL_RADIUS);
-      if (!thoughtTimer.isRunning()) thoughtTimer.start();
+      startThoughtTimer();
     });
   }
 
   private void moveGaze(double x, double y) {
     if (x == gazeX && y == gazeY) return;
-    gazeTrail.addLast(new GazePoint(gazeX, gazeY, System.nanoTime()));
+    gazeTrail.addLast(new GazePoint(gazeX, gazeY, animationTime()));
     gazeX = x;
     gazeY = y;
-    if (!thoughtTimer.isRunning()) thoughtTimer.start();
+    startThoughtTimer();
     repaint();
   }
 
@@ -510,13 +674,16 @@ public class ActrLiveDiagram extends JPanel {
   }
 
   public void updateVocal(String stage, Chunk command, Vocal_Buffer buffer, Speech_Module module) {
-    vocal.update(OutputSnapshot.capture(stage, command, buffer.Vocal_Buffer_Chunk,
-        module.State_Free, module.Preparation_Free, module.Processor_Free, module.Execution_Free));
+    OutputSnapshot snapshot = OutputSnapshot.capture(stage, command, buffer.Vocal_Buffer_Chunk,
+        module.State_Free, module.Preparation_Free, module.Processor_Free, module.Execution_Free);
+    record("actr.vocal", snapshot);
+    if (captureOnly) return;
+    vocal.update(snapshot);
     boolean speaking = "EXECUTION".equals(stage) && command != null
         && "speak".equals(command.Chunk_Type);
     SwingUtilities.invokeLater(() -> {
       vocalSpeaking = speaking;
-      if (speaking && !thoughtTimer.isRunning()) thoughtTimer.start();
+      if (speaking) startThoughtTimer();
       repaint();
     });
     if ("QUEUED".equals(stage) && command != null) {
@@ -532,7 +699,7 @@ public class ActrLiveDiagram extends JPanel {
   private void enqueueWords(String phrase, Deque<ThoughtWord> pending, int channel) {
     String normalized = phrase.replace('"', ' ').trim();
     if (normalized.isEmpty()) return;
-    long now = System.nanoTime();
+    long now = animationTime();
     long next = Math.max(now, channel == 0 ? nextThoughtNanos
         : channel == 1 ? nextSpeechNanos : nextHearingNanos);
     for (String word : normalized.split("[\\s-]+")) {
@@ -543,12 +710,12 @@ public class ActrLiveDiagram extends JPanel {
     if (channel == 0) nextThoughtNanos = next;
     else if (channel == 1) nextSpeechNanos = next;
     else nextHearingNanos = next;
-    if (!thoughtTimer.isRunning()) thoughtTimer.start();
+    startThoughtTimer();
     advanceThoughts();
   }
 
   private void advanceThoughts() {
-    long now = System.nanoTime();
+    long now = animationTime();
     pupilRadius = Math.abs(pupilRadius - targetPupilRadius) < 0.02
         ? targetPupilRadius : pupilRadius + (targetPupilRadius - pupilRadius) * 0.28;
     advanceWords(pendingThoughts, visibleThoughts, now);
@@ -642,8 +809,11 @@ public class ActrLiveDiagram extends JPanel {
   }
 
   public void updateManual(String stage, Chunk command, Manual_Buffer buffer, Motor_Module module) {
-    manual.update(OutputSnapshot.capture(stage, command, buffer.Manual_Buffer_Chunk,
-        module.State_Free, module.Preparation_Free, module.Processor_Free, module.Execution_Free));
+    OutputSnapshot snapshot = OutputSnapshot.capture(stage, command, buffer.Manual_Buffer_Chunk,
+        module.State_Free, module.Preparation_Free, module.Processor_Free, module.Execution_Free);
+    record("actr.manual", snapshot);
+    if (captureOnly) return;
+    manual.update(snapshot);
     HandPhase phase = HandPhase.fromStage(stage);
     if (phase != null) SwingUtilities.invokeLater(() -> enqueueHandPhase(phase));
   }
@@ -660,7 +830,7 @@ public class ActrLiveDiagram extends JPanel {
     }
     if (pendingHandPhases.size() >= 12) pendingHandPhases.removeFirst();
     pendingHandPhases.addLast(phase);
-    if (!thoughtTimer.isRunning()) thoughtTimer.start();
+    startThoughtTimer();
   }
 
   private enum HandPhase {
@@ -682,9 +852,12 @@ public class ActrLiveDiagram extends JPanel {
   /** Capture both goal buffers and their recency shading as one event-time snapshot. */
   public void updateGoals(Chunk chunk1, Chunk chunk2, boolean cleared1, boolean cleared2,
                           int shade1, int shade2) {
-    pendingGoals.set(new GoalPairSnapshot(
+    GoalPairSnapshot snapshot = new GoalPairSnapshot(
         BufferSnapshot.capture(null, goalEmpty(chunk1), cleared1, chunk1),
-        BufferSnapshot.capture(null, goalEmpty(chunk2), cleared2, chunk2), shade1, shade2));
+        BufferSnapshot.capture(null, goalEmpty(chunk2), cleared2, chunk2), shade1, shade2);
+    record("actr.goals", snapshot);
+    if (captureOnly) return;
+    pendingGoals.set(snapshot);
     queueGoalUpdate();
   }
 
@@ -724,6 +897,7 @@ public class ActrLiveDiagram extends JPanel {
 
   private final class LiveBufferDisplay {
     final String label;
+    final BufferSnapshot initial;
     BufferSnapshot snapshot;
     final AtomicReference<BufferSnapshot> pending = new AtomicReference<BufferSnapshot>();
     final AtomicBoolean updateQueued = new AtomicBoolean();
@@ -732,11 +906,16 @@ public class ActrLiveDiagram extends JPanel {
 
     LiveBufferDisplay(String label, String initialState) {
       this.label = label;
-      snapshot = new BufferSnapshot(initialState, true, false, "", "", Collections.emptyMap());
+      initial = new BufferSnapshot(initialState, true, false, "", "", Collections.emptyMap());
+      snapshot = initial;
     }
 
     void update(String state, boolean empty, boolean cleared, Chunk chunk) {
-      pending.set(BufferSnapshot.capture(state, empty, cleared, chunk));
+      BufferSnapshot latest = BufferSnapshot.capture(state, empty, cleared, chunk);
+      if (recorder != null) record(this == imaginal ? "actr.imaginal"
+          : this == retrieval ? "actr.retrieval" : "actr.temporal", latest);
+      if (captureOnly) return;
+      pending.set(latest);
       queueUpdate();
     }
 
@@ -790,6 +969,13 @@ public class ActrLiveDiagram extends JPanel {
       this.label = label;
     }
 
+    void apply(OutputSnapshot latest) {
+      snapshot = latest;
+      if (detailsText != null && details != null && details.isDisplayable()) {
+        detailsText.setText(latest.fullText());
+      }
+    }
+
     void update(OutputSnapshot latest) {
       pending.set(latest);
       queueUpdate();
@@ -800,10 +986,7 @@ public class ActrLiveDiagram extends JPanel {
       SwingUtilities.invokeLater(() -> {
         OutputSnapshot latest = pending.getAndSet(null);
         if (latest != null) {
-          snapshot = latest;
-          if (detailsText != null && details != null && details.isDisplayable()) {
-            detailsText.setText(latest.fullText());
-          }
+          apply(latest);
           repaint();
         }
         updateQueued.set(false);
@@ -1003,7 +1186,7 @@ public class ActrLiveDiagram extends JPanel {
       int width = 0;
       for (ThoughtWord word : current) width += metrics.stringWidth(word.text) + 12;
       int x = Math.min(86, 614 - width);
-      long now = System.nanoTime();
+      long now = animationTime();
       for (ThoughtWord word : current) {
         float opacity = Math.max(0f, 1f - (float) (now - word.timeNanos) / TRAIL_LIFETIME_NANOS);
         words.setComposite(AlphaComposite.SrcOver.derive(opacity));
@@ -1091,7 +1274,7 @@ public class ActrLiveDiagram extends JPanel {
     try {
       marks.setStroke(new BasicStroke(2f));
       List<GazePoint> previous = new ArrayList<>(gazeTrail);
-      long now = System.nanoTime();
+      long now = animationTime();
       for (int i = 0; i < previous.size(); i++) {
         GazePoint point = previous.get(i);
         double nextX = i + 1 < previous.size() ? previous.get(i + 1).x : gazeX;
@@ -1207,7 +1390,7 @@ public class ActrLiveDiagram extends JPanel {
     Graphics2D text = (Graphics2D) g.create();
     try {
       text.clipRect(10, 432, 70, 18);
-      float opacity = Math.max(0f, 1f - (float) (System.nanoTime() - lastAuralLocation.timeNanos)
+      float opacity = Math.max(0f, 1f - (float) (animationTime() - lastAuralLocation.timeNanos)
           / TRAIL_LIFETIME_NANOS);
       text.setComposite(AlphaComposite.SrcOver.derive(opacity));
       text.setColor(new Color(0x343040));
@@ -1239,7 +1422,7 @@ public class ActrLiveDiagram extends JPanel {
   }
 
   private void drawIncomingSoundWaves(Graphics2D g) {
-    long now = System.nanoTime();
+    long now = animationTime();
     if (!audioEncoding && pendingHearing.isEmpty()
         && now - lastHeardNanos >= 900_000_000L) return;
     Graphics2D waves = (Graphics2D) g.create();
@@ -1578,7 +1761,7 @@ public class ActrLiveDiagram extends JPanel {
   }
 
   private void drawLips(Graphics2D g) {
-    double movement = vocalSpeaking ? 3 * Math.sin(System.nanoTime() / 95_000_000.0) : 0;
+    double movement = vocalSpeaking ? 3 * Math.sin(animationTime() / 95_000_000.0) : 0;
     double upperY = 584 - movement;
     double lowerY = 666 + movement;
     Graphics2D lips = (Graphics2D) g.create();
@@ -1662,7 +1845,7 @@ public class ActrLiveDiagram extends JPanel {
       Graphics2D action = (Graphics2D) g.create();
       try {
         action.setComposite(AlphaComposite.SrcOver.derive((float) handPress));
-        double pulse = 0.5 + 0.5 * Math.sin(System.nanoTime() / 90_000_000.0);
+        double pulse = 0.5 + 0.5 * Math.sin(animationTime() / 90_000_000.0);
         int reach = 5 + (int) Math.round(4 * pulse);
         action.setColor(new Color(0xC84435));
         action.setStroke(new BasicStroke(1.6f));
@@ -1717,7 +1900,7 @@ public class ActrLiveDiagram extends JPanel {
         x += wordWidth + 8;
       }
       int firstLine = Math.max(0, line - (height - 15) / 18);
-      long now = System.nanoTime();
+      long now = animationTime();
       for (int i = 0; i < current.size(); i++) {
         if (lines[i] < firstLine) continue;
         ThoughtWord word = current.get(i);

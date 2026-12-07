@@ -549,7 +549,7 @@ public class Functions {
 			//	    System.out.println("AnimatorModuleFun__Add_Visicon has text_on_animator.Length: "+ text_on_animator.length());	
 			//	    System.out.println("AnimatorModuleFun__Add_Visicon has location_x_double_on_animator: " + location_x_double_on_animator);
 			
-			if(QnactrSimulation.taskVisualization2DEnable){
+			if(sim.taskVisualization2DActive()){
 			  String comment_id = sim.vars.taskVisualization2D.createDynamicText(text_on_animator, (int) location_x_double_on_animator, (int) location_y_double_on_animator); //here create a comment whose left-top cornor is x, y
 			  //C# // String comment_id = Animator.CreateComment(location_x_double_on_animator, location_y_double_on_animator , text_on_animator ); //here create a comment whose left-top cornor is x, y
 			  
@@ -628,7 +628,7 @@ public class Functions {
 			// data.FilterColor = System.Drawing.Color.FromName( color_on_animator );  //Does QN-Java need this? GlobalUtilities.colorStringToColorType ? 
 			Color color = GlobalUtilities.colorStringToColorType (color_on_animator);
 			
-			if(QnactrSimulation.taskVisualization2DEnable){
+			if(sim.taskVisualization2DActive()){
 			  String image_ID = sim.vars.taskVisualization2D.createDynamicRect(x, y, w, h, color);
 			  
 			  //			System.out.println("location_x_double_on_animator: " + location_x_double_on_animator + "location_y_double_on_animator: " + location_y_double_on_animator + "CenterX: " + Animator.GetImage(image_ID).CenterX  + ", X: " + Animator.GetImage(image_ID).X );
@@ -687,7 +687,7 @@ public class Functions {
       int y = (int) (location_y_double_on_animator - GlobalUtilities.round( ((double) height_int / 2.0 ),0 ) );
 		  Color color = GlobalUtilities.colorStringToColorType (color_on_animator);
 			
-		  if(QnactrSimulation.taskVisualization2DEnable){
+		  if(sim.taskVisualization2DActive()){
 		    String image_ID = sim.vars.taskVisualization2D.createDynamicLine(x, y, width_int, height_int, color) ;
 		    
 		    //add the display item to the list
@@ -829,7 +829,7 @@ public class Functions {
 	
 	public void AnimatorModuleFun__Complete_Speech(){
 	  
-		if( sim.vars.animatorModule.Show_Animator == false || QnactrSimulation.taskVisualization2DEnable == false) return;
+		if( sim.vars.animatorModule.Show_Animator == false || !sim.taskVisualization2DActive()) return;
 
 		sim.vars.taskVisualization2D.setStaticTextString(sim.vars.taskVisualization2D.vocalResponseDisplayID, "--"); // Animator.SetCommentText( "701", "--"); //vocal response animator
 		sim.vars.taskVisualization2D.setStaticTextBackgroundColor(sim.vars.taskVisualization2D.vocalResponseDisplayID, Color.white); // Animator.SetCommentBackgroundColor( "701", Color.White);
@@ -837,7 +837,7 @@ public class Functions {
 	
 	public  void AnimatorModuleFun__Produce_Speech(String the_content){
 		
-		if( sim.vars.animatorModule.Show_Animator && QnactrSimulation.taskVisualization2DEnable) 
+		if( sim.vars.animatorModule.Show_Animator && sim.taskVisualization2DActive())
 		{
 		  sim.vars.taskVisualization2D.setStaticTextString(sim.vars.taskVisualization2D.vocalResponseDisplayID, the_content); // Animator.SetCommentText( "701", the_content); //vocal response animator
 		  sim.vars.taskVisualization2D.setStaticTextBackgroundColor(sim.vars.taskVisualization2D.vocalResponseDisplayID, Color.red);  // Animator.SetCommentBackgroundColor( "701", Color.Red);
@@ -854,7 +854,7 @@ public class Functions {
 	
 	public void AnimatorModuleFun__Remove_Visicon(Chunk the_vicison_chunk){
 
-		if( sim.vars.animatorModule.Show_Animator == false || QnactrSimulation.taskVisualization2DEnable == false) return;
+		if( sim.vars.animatorModule.Show_Animator == false || !sim.taskVisualization2DActive()) return;
 
 		String visicon_type = the_vicison_chunk.Chunk_Type; 
 
@@ -888,7 +888,7 @@ public class Functions {
 
 	public  void AnimatorModuleFun__Set_Finger_Press_On_A_Place(String hand, String finger, String key){
 		
-		if( sim.vars.animatorModule.Show_Animator == false || QnactrSimulation.taskVisualization2DEnable == false) return;
+		if( sim.vars.animatorModule.Show_Animator == false || !sim.taskVisualization2DActive()) return;
 		String[] array = null;
     int index;
     if( hand.equals( "left")){
@@ -926,7 +926,7 @@ public class Functions {
 	
 	public void AnimatorModuleFun__Set_Finger_Rest_On_A_Place(String hand, String finger, String key){
 
-		if( sim.vars.animatorModule.Show_Animator == false || QnactrSimulation.taskVisualization2DEnable == false) return;
+		if( sim.vars.animatorModule.Show_Animator == false || !sim.taskVisualization2DActive()) return;
 
 		String[] array = null;
 		int index;
@@ -3704,7 +3704,7 @@ public  boolean DeviceModuleFun__Any_Display_Pending(String the_display_name){
 
 
 		//Animator, clear visicon comments and images
-		if(sim.vars.animatorModule.Show_Animator && QnactrSimulation.taskVisualization2DEnable){
+		if(sim.vars.animatorModule.Show_Animator && sim.taskVisualization2DActive()){
 		  Iterator<Entry<String, String>> itr_entries_1 = sim.vars.animatorModule.Visicon_Name_Comment_ID_Table.entrySet().iterator();
 			while (itr_entries_1.hasNext()){
 			  Entry<String, String> anEntry = itr_entries_1.next();
@@ -8259,7 +8259,7 @@ return return_string;
 	  sim.vars.motorModule.Right_Hand.Object_Type_In_Hand = "mouse";
 	  
 	  //show animator if needed
-	  if(sim.vars.animatorModule.Show_Animator && QnactrSimulation.taskVisualization2DEnable){
+	  if(sim.vars.animatorModule.Show_Animator && sim.taskVisualization2DActive()){
 	    sim.vars.taskVisualization2D.showObject(sim.vars.taskVisualization2D.mouseCursorID);  //	    Animator.ShowImage ("501");  //show the mouse cursor //	    Animator.MoveImageToTop ("501");
 	  }
 	}
@@ -17725,6 +17725,7 @@ return return_string;
 	}
 	  
 	public void ProgramUtilitiesFun__Output_Trace_Txt(String The_Output){
+	  sim.recordReplayTrace(The_Output);
 
 	  if (sim.vars.printingModule.Output_Trace && sim.vars.printingModule.v.equals("t") ){
 	  

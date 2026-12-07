@@ -42,6 +42,7 @@ import jmt.gui.jmodel.controller.Mediator;
 
 import org.jgraph.JGraph;
 
+import qnactr.replay.ReplayPlayer;
 import qnactr.sim.GlobalUtilities;
 import qnactr.sim.QnactrSimulation;
 
@@ -130,11 +131,15 @@ public class MainWindow extends JMTFrame implements AgentEventListener, WebSocke
 		statusPanel = new JPanel();
 		statusPanel.setBorder(new BevelBorder(BevelBorder.LOWERED));
 		this.add(statusPanel, BorderLayout.SOUTH);
-		statusPanel.setPreferredSize(new Dimension(this.getWidth(), 20));
+		statusPanel.setPreferredSize(new Dimension(this.getWidth(), 28));
 		statusPanel.setLayout(new BoxLayout(statusPanel, BoxLayout.X_AXIS));
 		statusLabel = new JLabel("Clock (s): ");
 		statusLabel.setHorizontalAlignment(SwingConstants.LEFT);
 		statusPanel.add(statusLabel);
+		statusPanel.add(Box.createHorizontalGlue());
+		JButton openReplay = new JButton("Open Run Replay…");
+		openReplay.addActionListener(event -> ReplayPlayer.chooseRecording(this));
+		statusPanel.add(openReplay);
 		//statusLabel.setText("setText"); // use such codes to change lable text
 		GlobalUtilities.mainWin = this;
 
@@ -243,6 +248,10 @@ public class MainWindow extends JMTFrame implements AgentEventListener, WebSocke
 	 * @param args
 	 */
 	public static void main(String[] args) {
+		if (args != null && args.length > 0 && "--replay".equals(args[0])) {
+			ReplayPlayer.main(java.util.Arrays.copyOfRange(args, 1, args.length));
+			return;
+		}
 		if ((args != null && args.length > 0) && (args[0] != null) && (args[0].equals("trek"))) {
 			advanced = true;
 		}

@@ -9,6 +9,8 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.Hashtable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -25,6 +27,7 @@ import qnactr.GUI.EntitiesViewer;
 import qnactr.GUI.ActrLiveDiagram;
 import qnactr.GUI.TaskVisualization2D;
 import qnactr.GUI.TaskVisualization3D;
+import qnactr.replay.RunReplayRecorder;
 import qnactr.objectDesigner.Entity;
 import qnactr.objectDesigner.Chunk;
 import qnactr.objectDesigner.Production_Rule;
@@ -76,6 +79,8 @@ public class QnactrSimulation
 
   public static JFrame frameActrLiveDiagramViewer;
   public static volatile ActrLiveDiagram actrLiveDiagram;
+  private RunReplayRecorder replayRecorder;
+  private ActrLiveDiagram recordingDiagram;
   private boolean imaginalWasCleared;
   private boolean retrievalWasCleared;
   private boolean goal1WasCleared;
@@ -122,6 +127,7 @@ public class QnactrSimulation
   public static boolean entitiesViewerEnable = false; // true or false
   public static boolean taskVisualization2DEnable = true;
   public static boolean actrLiveDiagramEnable = true;
+  public static boolean recordRunReplay = Boolean.parseBoolean(System.getProperty("qnactr.recordReplay", "true"));
   public static boolean taskVisualization3DEnable = false;
   public static boolean taskInterfaceWindowEnable = false; //TODO, for radar operator tasks
     
@@ -226,12 +232,56 @@ public class QnactrSimulation
     frameActrLiveDiagramViewer.setVisible(true);
   }
 
+  public void startReplayRecording() {
+    if (!recordRunReplay) return;
+    try {
+      replayRecorder = new RunReplayRecorder(Path.of(URI.create(files.Results_trace.fileName)));
+      recordingDiagram = actrLiveDiagramEnable && actrLiveDiagram != null
+          ? actrLiveDiagram : new ActrLiveDiagram();
+      recordingDiagram.configureRecording(replayRecorder, recordingDiagram != actrLiveDiagram);
+      if (!taskVisualization2DEnable || vars.taskVisualization2D == null) {
+        vars.taskVisualization2D = new TaskVisualization2D();
+      }
+      vars.taskVisualization2D.configureRecording(replayRecorder, vars.taskVisualization2D != taskVisualization2D);
+    } catch (RuntimeException error) {
+      System.err.println("Could not start replay recording: " + error);
+      stopReplayRecording(false);
+    }
+  }
+
+  public void stopReplayRecording(boolean runFinished) {
+    if (replayRecorder == null) return;
+    if (recordingDiagram != null) recordingDiagram.configureRecording(null, false);
+    if (vars.taskVisualization2D != null) vars.taskVisualization2D.configureRecording(null, false);
+    if (!runFinished) replayRecorder.markIncomplete("Simulation stopped with an error");
+    replayRecorder.close();
+    replayRecorder = null;
+    recordingDiagram = null;
+  }
+
+  public boolean taskVisualization2DActive() {
+    return taskVisualization2DEnable || replayRecorder != null;
+  }
+
+  private ActrLiveDiagram diagramForUpdates() {
+    if (recordingDiagram != null) return recordingDiagram;
+    return actrLiveDiagramEnable ? actrLiveDiagram : null;
+  }
+
+  void recordReplayTrace(String line) {
+    if (replayRecorder == null || !replayRecorder.isAccepting()) return;
+    if (line.contains("\tPRODUCTION-FIRED ") || line.contains("\tMOTOR\t")
+        || line.contains("\tSPEECH\t") || line.startsWith("!output!")) {
+      replayRecorder.record("trace", line.strip());
+    }
+  }
+
   /** Called after an imaginal transition, while the simulation still owns its mutable state. */
   public void publishImaginalDiagram(boolean cleared) {
     if (cleared) imaginalWasCleared = true;
     if (!vars.imaginalBuffer.Empty) imaginalWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateImaginal(vars.imaginalBuffer, vars.imaginaryModule, imaginalWasCleared);
     }
   }
@@ -245,8 +295,8 @@ public class QnactrSimulation
   public void publishRetrievalDiagram(boolean cleared) {
     if (cleared) retrievalWasCleared = true;
     if (!vars.retrievalBuffer.Empty || vars.declarativeModule.State_Error) retrievalWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateRetrieval(vars.retrievalBuffer, vars.declarativeModule, retrievalWasCleared);
     }
   }
@@ -312,8 +362,8 @@ public class QnactrSimulation
   }
 
   private void publishGoalSnapshot() {
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateGoals(vars.goalBuffer.Goal_Buffer_Chunk, vars.goalBuffer.Goal_Buffer_Chunk_2,
                           goal1WasCleared, goal2WasCleared, goalRecency.first, goalRecency.second);
     }
@@ -323,8 +373,8 @@ public class QnactrSimulation
   public void publishTemporalDiagram(boolean cleared) {
     if (cleared) temporalWasCleared = true;
     if (!vars.temporalBuffer.Empty) temporalWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateTemporal(vars.temporalBuffer, temporalWasCleared);
     }
   }
@@ -335,8 +385,8 @@ public class QnactrSimulation
     if (locationCleared) auralLocationWasCleared = true;
     if (hasGoalChunk(vars.auralBuffer.Aural_Buffer_Chunk)) auralWasCleared = false;
     if (!vars.auralLocationBuffer.Empty) auralLocationWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateAudio(vars.auralBuffer, vars.auralLocationBuffer, vars.audioModule,
                           auralWasCleared, auralLocationWasCleared);
     }
@@ -345,8 +395,8 @@ public class QnactrSimulation
   public void resetAudioDiagram() {
     auralWasCleared = false;
     auralLocationWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) diagram.resetAudioTrails();
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) diagram.resetAudioTrails();
     publishAudioDiagram(false, false);
   }
 
@@ -360,8 +410,8 @@ public class QnactrSimulation
     if (!vars.visualLocationBuffer.Empty || vars.visualLocationBuffer.State_Error) {
       visualLocationWasCleared = false;
     }
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateVisual(vars.visualBuffer, vars.visualLocationBuffer, vars.visionModule,
                            visualWasCleared, visualLocationWasCleared);
     }
@@ -370,15 +420,15 @@ public class QnactrSimulation
   public void resetVisualDiagram() {
     visualWasCleared = false;
     visualLocationWasCleared = false;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) diagram.resetGaze();
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) diagram.resetGaze();
     publishVisualDiagram(false, false);
   }
 
   /** Update the displayed eyes only when the model actually moves attention. */
   public void publishVisualGaze(String locationChunkName) {
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (!actrLiveDiagramEnable || diagram == null || locationChunkName == null) return;
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram == null || locationChunkName == null) return;
     Object candidate = vars.centralParametersModule.Chunks.get(locationChunkName);
     if (!(candidate instanceof Chunk)
         && locationChunkName.equals(vars.visualLocationBuffer.Visual_Location_Buffer_Chunk.Chunk_Name)) {
@@ -391,24 +441,24 @@ public class QnactrSimulation
   }
 
   public void publishOverallUtilization(double utilization) {
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) diagram.updateOverallUtilization(utilization);
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) diagram.updateOverallUtilization(utilization);
   }
 
   /** Track the newest vocal request so an older completion cannot replace a newer command. */
   public void publishVocalDiagram(int requestTag, String stage, Chunk command) {
     if (requestTag < vocalDiagramRequestTag) return;
     vocalDiagramRequestTag = requestTag;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateVocal(stage, command, vars.vocalBuffer, vars.speechModule);
     }
   }
 
   public void resetVocalDiagram() {
     vocalDiagramRequestTag = -1;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateVocal("IDLE", null, vars.vocalBuffer, vars.speechModule);
     }
   }
@@ -417,16 +467,16 @@ public class QnactrSimulation
   public void publishManualDiagram(int requestTag, String stage, Chunk command) {
     if (requestTag < manualDiagramRequestTag) return;
     manualDiagramRequestTag = requestTag;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateManual(stage, command, vars.manualBuffer, vars.motorModule);
     }
   }
 
   public void resetManualDiagram() {
     manualDiagramRequestTag = -1;
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (actrLiveDiagramEnable && diagram != null) {
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram != null) {
       diagram.updateManual("IDLE", null, vars.manualBuffer, vars.motorModule);
     }
   }
@@ -540,8 +590,8 @@ public class QnactrSimulation
   }
 
   private void publishProceduralSnapshot() {
-    ActrLiveDiagram diagram = actrLiveDiagram;
-    if (!actrLiveDiagramEnable || diagram == null) return;
+    ActrLiveDiagram diagram = diagramForUpdates();
+    if (diagram == null) return;
     List<String> executing = new ArrayList<String>();
     for (List<String> names : proceduralExecuting.values()) executing.addAll(names);
     diagram.updateProcedural(executing.isEmpty() ? proceduralStage : "EXECUTING",
