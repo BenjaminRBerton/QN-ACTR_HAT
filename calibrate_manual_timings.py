@@ -4,6 +4,7 @@
 Edit observation rows (or replace the CSV with a fresh export) and run this
 script again. To add an observation for an uncovered model row, fill in its
 mean_s and n. For actions without a human mean, edit model_execution_s.
+Finish duration is derived from execution duration plus 0.050 seconds.
 Production names may omit the t-e-/t-i- tag. The :N suffix on an action
 selects the Nth manual request for that production, in model order.
 """
@@ -24,6 +25,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 MODEL = ROOT / "QN workspace/HMI_1/QN_ACTR_Model_Initialization_HAT.lisp"
 DURATIONS = ("preparation", "initiation", "execution", "finish")
+FINISH_MARGIN = Decimal("0.050")
 REPORT_FIELDS = (
     "lisp_status", "lisp_line", "command", "para_1", "para_2", "para_3", "para_4",
     *(f"model_{duration}_s" for duration in DURATIONS),
@@ -199,12 +201,18 @@ def calibrate(source, actions, means, overrides, sources):
             column = "command" if field == "name" else field.replace("-", "_")
             row[column] = token.group() if token else ""
         changes = []
+        target = means.get(key, overrides.get(key))
+        execution = action.slots["execution-duration"].group()
+        if target is not None:
+            execution = format(target, "f")
+        finish = format(Decimal(execution) + FINISH_MARGIN, "f")
         for duration in DURATIONS:
             token = action.slots[f"{duration}-duration"]
             before = token.group()
             if duration == "execution":
-                target = means[key] if key in means else overrides.get(key)
-                after = format(target, "f") if target is not None else before
+                after = execution
+            elif duration == "finish":
+                after = finish
             else:
                 after = "0.050"
             if before != after:

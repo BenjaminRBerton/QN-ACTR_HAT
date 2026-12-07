@@ -5187,6 +5187,22 @@ return return_string;
 	                          content_list.get(2), content_list.get(3))
 	                  : "unverified";
 
+	        case "panpan-transmission":
+	          return content_list.size() == 1
+	                  && content_list.getFirst().startsWith("pan-pan-pan-pan-pan-pan-")
+	                  ? "t" : "nil";
+
+	        case "tars-vectors-proposal":
+	        case "other-tars-speech": {
+	          if (content_list.size() != 1) {
+	            return "nil";
+	          }
+	          String speech = content_list.getFirst();
+	          boolean proposal = speech.equals("do-you-want-me-to-set-the-heading-and-altitude-following-atc-vectors?")
+	                  || speech.equals("do-you-want-me-to-follow-atc-vectors-for-my-assigned-heading-or-altitude-tasks?");
+	          return proposal == function_name.equals("tars-vectors-proposal") ? "t" : "nil";
+	        }
+
 	        case "compare-panpan-readback":
 	        {
 	          if (content_list.size() != 3) {

@@ -1844,7 +1844,7 @@ public class ServerLogics {
               else{
                 System.out.println("Audio Module Ending Effect audio-location chunk is empty, should print-out some trace here?");
               }
-              sim.vars.audioModule.State_Free = true;	
+              // Location stuffing does not finish an in-flight aural encoding.
               Entity.From = "Audio Module";
               Entity.To = "Aural-location Buffer";	
               Entity.Entity_Type = "Production Rule Firing Trigger"	;
@@ -1949,7 +1949,6 @@ public class ServerLogics {
               else{
                 //sim.funs.ChunkFun__Print_Chunk(Entity.Chunk);
                 String  content_delay = sim.funs.ChunkFun__Get_Chunk_Slot_Value( Entity.Chunk , ":content-delay");
-                sim.vars.audioModule.State_Free = false;
                 Entity.Time_Computed = true;
                 duration = Double.parseDouble( content_delay );
               }

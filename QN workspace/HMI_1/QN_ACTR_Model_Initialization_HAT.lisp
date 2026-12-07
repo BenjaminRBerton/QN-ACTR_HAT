@@ -729,8 +729,10 @@
     crosscheck-choice
     crosscheck-observation
     panpan-readback-result
+    panpan-call-state
     panpan-readback-check-pending
     panpan-vector-proposal
+    panpan-manual-selector
     spoken-autopilot-callout
     spoken-autopilot-pfd-x
     imaginal-pointer
@@ -738,6 +740,8 @@
     winds-started-by-metar-speech
     takeoff-callout-owner
     task-shortcut-declined
+    last-task-check-object
+    last-task-check-value
     eicas-e1-n1
     eicas-e2-n1
     eicas-failure-side
@@ -1073,7 +1077,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     1.000
-     finish-duration        0.050
+     finish-duration        1.050
      para-1                 start
      para-2                 true
      para-3
@@ -1115,6 +1119,7 @@
     location        external
    ?aural>
     state           free
+    buffer          empty
     ?goal-3>
     buffer          empty
 ==>
@@ -1134,7 +1139,6 @@
    =goal>
     master-warning-pending t
    -aural>
-   -aural-location>
 )
 (spp register-master-warning-tone :u 1000)
 
@@ -1223,7 +1227,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.035333333333341
-    finish-duration      0.050
+    finish-duration      1.085333333333341
     para-1              master_warning
     para-2              impulsion
     para-3
@@ -1271,12 +1275,13 @@
 ; goal-3 reserves the shared audio channel until encoding succeeds or fails.
 ; Keep the aural buffer available for the remaining words of an active
 ; takeoff clearance or an ATC word already being encoded.
+; Aural can be free with a decoded word still waiting for its handler.
 (p t-i-detected-tars-sound
    =goal>
     isa             task
     - tars-attention defer
-    - phase         listening-to-tars
     - phase         listening-to-takeoff-clearance
+    - phase         listening-to-tars
     - task-object   immediate-action-item
     - status        atc-awaiting-callsign
     - stage         6
@@ -1287,6 +1292,7 @@
     id              =event
    ?aural>
     state           free
+    buffer          empty
    ?goal-3>
     buffer          empty
 ==>
@@ -2182,7 +2188,7 @@
     isa             sound
     location        tars
     content         =content
-    -content        do-you-want-me-to-set-the-heading-and-altitude-following-atc-vectors?
+   !eval! (other-tars-speech =content)
 ==>
    !output! (=content)
    -aural>
@@ -2192,29 +2198,35 @@
 )
 (spp t-i-tars-sound-encoded-while-vectors-proposal-pending :u 1000)
 
-; TARS performed the PanPan transmission after approval. Trigger the same
-; ATC vectors response that the human speech path requests after speaking.
-(p t-i-tars-panpan-call-encoded-request-vectors
+; The interface may already show readback when TARS finishes the approved call.
+(p t-i-tars-panpan-call-encoded
    =goal>
     isa             task
-    task-object     atc
-    task-value      announce-panpan-and-request-vector
     phase           listening-to-tars
     stage           encoding
-    status          wait-teammate
-    tars-speech-return-phase attend-aoi
-    tars-speech-return-stage 1
-    atc-callsign-wait-started nil
+    panpan-call-state awaiting-transmission
    =aural>
     isa             sound
     location        tars
     content         =content
-   ?manual>
-    state           free
+   !eval! (panpan-transmission =content)
 ==>
    !output! (=content)
    -aural>
-   -aural-location>
+   =goal>
+    stage           tars-encoded-complete
+    panpan-call-state ready-to-request-vectors
+)
+(spp t-i-tars-panpan-call-encoded :u 3000)
+
+; Hold the request until the manual resource is available.
+(p t-i-tars-panpan-call-encoded-request-vectors
+   =goal>
+    isa             task
+    panpan-call-state ready-to-request-vectors
+   ?manual>
+    state           free
+==>
    +manual>
     isa                 customized-manual-action
     name                agent-set-int
@@ -2227,8 +2239,7 @@
     para-3              nil
     para-4              nil
    =goal>
-    stage           tars-encoded-complete
-    atc-callsign-wait-started t
+    panpan-call-state nil
 )
 (spp t-i-tars-panpan-call-encoded-request-vectors :u 2000)
 
@@ -2257,27 +2268,6 @@
     panpan-readback-result      =result
 )
 (spp t-i-retain-panpan-readback-comparison :u 2200)
-
-(p t-i-tars-vectors-proposal-approve-as-supporter
-   =goal>
-    isa             task
-    tars-proposal-pending t
-    phase           listening-to-tars
-    stage           encoding
-   =aural>
-    isa             sound
-    location        tars
-    content         do-you-want-me-to-set-the-heading-and-altitude-following-atc-vectors?
-==>
-    -aural>
-    -aural-location>
-    =goal>
-    phase                       decide-crosscheck
-    stage                       7
-    crosscheck-next-phase       resolve-panpan-vector-proposal
-    panpan-vector-proposal      scoring
-)
-(spp t-i-tars-vectors-proposal-approve-as-supporter :u 3000)
 
 (p t-i-panpan-readback-confirmed
     =goal>
@@ -2385,7 +2375,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   2
-    finish-duration      0.050
+    finish-duration      2.050
     para-1              task_approve
     para-2              true
     para-3              nil
@@ -2406,33 +2396,42 @@
     tars-speech-return-stage nil
 )
 
-; With no proposal pending, read the TARS interface to establish the current
-; task allocation before acting on the vectors suggestion.
+; The spoken vectors proposal is sufficient to consider delegating the task.
 (p t-i-tars-sound-encoded-set-the-heading-and-altitude-following-vectors
     =goal>
     isa             task
     phase           listening-to-tars
     stage           encoding
-    tars-proposal-pending nil
     =aural>
     isa             sound
     location        tars
-    content         do-you-want-me-to-set-the-heading-and-altitude-following-atc-vectors?
-    ?imaginal>
-    state           free
+    content         =content
+   !eval! (tars-vectors-proposal =content)
+==>
+   -aural>
+   =goal>
+   stage            tars-encoded-complete
+   panpan-vector-proposal queued
+)
+(spp t-i-tars-sound-encoded-set-the-heading-and-altitude-following-vectors :u 3000)
+
+; Let the interrupted scan finish before applying the proposal decision.
+(p t-i-decide-queued-vectors-proposal
+   =goal>
+    isa             task
+    phase           attend-aoi
+    stage           1
+    panpan-vector-proposal queued
+   ?goal-2>
+    buffer          empty
 ==>
    =goal>
-   isa              task
-   phase            attending-aoi
-   stage            1
-   status           tars-input-vectors
-   panpan-vector-proposal t
-   tars-proposal-pending nil
-   +imaginal>
-   isa              aoi
-   name             "CURRENT_TASK_OBJECT"
+    phase                       decide-crosscheck
+    stage                       7
+    crosscheck-next-phase       resolve-panpan-vector-proposal
+    panpan-vector-proposal      scoring
 )
-(spp t-i-tars-sound-encoded-set-the-heading-and-altitude-following-vectors :u 2000)
+(spp t-i-decide-queued-vectors-proposal :u 2000)
 
 ; CHECK can refer to the preceding TARS item after the pilot has begun the
 ; next task. Encode it and resume the interrupted task or reader stage.
@@ -3858,8 +3857,8 @@
     - atc-attention           defer
     task-object               engine-anti-ice-switches
     phase                     =return_phase
-    -phase                    listening-to-tars
     -phase                    listening-to-takeoff-clearance
+    tars-speech-return-phase  nil
     stage                     =return_stage
    =aural-location>
     isa                       audio-event
@@ -3867,6 +3866,7 @@
     id                        =event
    ?aural>
     state                     free
+    buffer                    empty
     ?goal-3>
     buffer          empty
 ==>
@@ -3879,14 +3879,17 @@
 )
 (spp detected-atc-sound-during-engine-anti-ice :u 2000)
 
+; Leave a decoded TARS word for its handler before attending ATC.
 (p detected-sound
    =goal>
     isa             task
     - takeoff-audio-pending t
     - atc-attention defer
+    panpan-manual-selector nil
     phase           =return_phase
     - phase         listening-to-tars
     - phase         listening-to-takeoff-clearance
+    tars-speech-return-phase nil
     - stage         encode-sound
     - status        atc-awaiting-callsign
     - task-value    check-done
@@ -3900,6 +3903,7 @@
     id              =event
    ?aural>
      state          free
+     buffer         empty
    ?retrieval>
      state          free
    ?imaginal>
@@ -4152,6 +4156,34 @@
 )
 (spp encode-atc-sound-and-resume-engine-anti-ice :u 2000)
 
+; Preserve the in-progress cockpit representation across an ATC interruption.
+; The takeoff-clearance decoder owns the words and audio reservation in its phase.
+(p encode-atc-sound-with-occupied-imaginal
+   =goal>
+    isa             task
+    - task-object   atc
+    phase           =return_phase
+    - phase         listening-to-takeoff-clearance
+    stage           encode-sound
+    atc-speech-return-phase =return_phase
+    atc-speech-return-stage =return_stage
+   ?imaginal>
+    state           free
+    buffer          full
+   =aural>
+    isa             sound
+    location        atc
+    content         =content
+==>
+   !output! (=content)
+   -aural>
+   =goal>
+    stage           =return_stage
+    atc-speech-return-phase nil
+    atc-speech-return-stage nil
+)
+(spp encode-atc-sound-with-occupied-imaginal :u 2000)
+
 (p encode-sound
    ?imaginal>
      state          free
@@ -4278,6 +4310,8 @@
    =goal>
     stage           sound-encoded
     - task-object   takeoff-clearance
+    atc-speech-return-phase =return_phase
+    atc-speech-return-stage =return_stage
     ?imaginal>
     state           free
    =imaginal>
@@ -4285,9 +4319,12 @@
      location    atc
      content     =content
 ==>
-    !output!    (=content); debug
+    !output!    (=content)
     =goal>
-     stage       1
+    phase           =return_phase
+    stage           =return_stage
+    atc-speech-return-phase nil
+    atc-speech-return-stage nil
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4454,7 +4491,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1               dummy_manual_action
     para-2               hand-flying-pfd
     para-3
@@ -4714,7 +4751,6 @@
     task-object     pfd
     phase           read-pfd
     stage           check-opportunistic-rudder-trim
-    -trim-attempts  tars
    =imaginal>
     isa             aviate-situation
     >altitude       1500
@@ -4734,7 +4770,6 @@
     task-object     pfd
     phase           read-pfd
     stage           check-opportunistic-rudder-trim
-    -trim-attempts  tars
    =imaginal>
     isa             aviate-situation
     >altitude       1500
@@ -4749,6 +4784,9 @@
 (spp t-e-pfd-skip-opportunistic-rudder-trim-negative-slip :u 2)
 
 (p t-e-pfd-start-opportunistic-rudder-trim-positive-slip
+   =goal>
+    isa             task
+    -trim-attempts  tars
    =goal-2>
     isa             task
     task-object     pfd
@@ -4771,6 +4809,9 @@
 (spp t-e-pfd-start-opportunistic-rudder-trim-positive-slip :u 0)
 
 (p t-e-pfd-start-opportunistic-rudder-trim-negative-slip
+   =goal>
+    isa             task
+    -trim-attempts  tars
    =goal-2>
     isa             task
     task-object     pfd
@@ -4831,7 +4872,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.5290000000000106
-    finish-duration      0.050
+    finish-duration      1.5790000000000106
     para-1               left
     para-2               nil
     para-3               nil
@@ -4866,7 +4907,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.5290000000000106
-    finish-duration      0.050
+    finish-duration      1.5790000000000106
     para-1               right
     para-2               nil
     para-3               nil
@@ -6882,6 +6923,7 @@
 ==>
     =goal>
     phase                       decide-crosscheck
+    crosscheck-next-phase       request-tars-input
 )
 
 (p t-i-x-7-decide-crosscheck
@@ -7613,16 +7655,16 @@
 )
 
 ;;;;;;;;;;;;;;;;;;;;;;;; SWITCH ALLOCATION FOR READBACK ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-; Once TARS owns the exchange, enter the checklist check even during scanning.
+; Hand off the clearance while scanning for the teammate's response.
+; The shared completion rules mark it checked and resume the interface scan.
 (p t-i-takeoff-clearance-deferred-to-tars
     =goal>
     isa             task
     task-object     takeoff-clearance
     task-value      confirm
-    -phase          listening-to-tars
-    -status         checked
-    -status         check-done
-    -phase          check-task-on-tars
+    phase           attend-aoi
+    stage           1
+    status          wait-teammate
     atc-attention   defer
     -human-role     performer
     autonomy-role   performer
@@ -7707,7 +7749,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
-        finish-duration      0.050
+        finish-duration      0.100
         para-1               push_to_talk
         para-2               true
         para-3
@@ -7851,7 +7893,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.05
-        finish-duration      0.050
+        finish-duration      0.100
         para-1              push_to_talk
         para-2              false
         para-3
@@ -8362,7 +8404,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	1.0
-    finish-duration		0.050
+    finish-duration		1.050
     para-1			flaps
     para-2			0.5
     para-3
@@ -8716,7 +8758,7 @@
 	preparation-duration	0.050
 	initiation-duration	0.050
 	execution-duration	1.25366666666667
-	finish-duration		0.050
+	finish-duration		1.30366666666667
     para-1			pitot_heat
 	para-2			true
     para-3
@@ -9004,7 +9046,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    0.9613333333333406
-    finish-duration		    0.050
+    finish-duration		    1.0113333333333406
     para-1			        l_engine_anti_ice
     para-2			        true
     para-3
@@ -9037,7 +9079,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    0.9613333333333406
-    finish-duration		    0.050
+    finish-duration		    1.0113333333333406
     para-1			        l_engine_anti_ice
     para-2			        true
     para-3
@@ -9144,7 +9186,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    0.9613333333333406
-    finish-duration		    0.050
+    finish-duration		    1.0113333333333406
     para-1			        r_engine_anti_ice
     para-2			        true
     para-3
@@ -9177,7 +9219,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    0.9613333333333406
-    finish-duration		    0.050
+    finish-duration		    1.0113333333333406
     para-1			        r_engine_anti_ice
     para-2			        true
     para-3
@@ -9369,7 +9411,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1
-    finish-duration 0.050
+    finish-duration 1.050
     para-1          l_windshield_anti_ice
     para-2          true
    =goal>
@@ -9464,7 +9506,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1
-    finish-duration 0.050
+    finish-duration 1.050
     para-1          r_windshield_anti_ice
     para-2          true
    =goal>
@@ -9792,7 +9834,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	1
-    finish-duration		0.050
+    finish-duration		1.050
     para-1			l_windshield_anti_ice
     para-2			true
     para-3
@@ -9825,7 +9867,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	1
-    finish-duration		0.050
+    finish-duration		1.050
     para-1			l_windshield_anti_ice
     para-2			true
     para-3
@@ -9930,7 +9972,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    1
-    finish-duration		    0.050
+    finish-duration		    1.050
     para-1			    r_windshield_anti_ice
     para-2			    true
     para-3
@@ -9965,7 +10007,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    1
-    finish-duration		    0.050
+    finish-duration		    1.050
     para-1			    r_windshield_anti_ice
     para-2			    true
     para-3
@@ -10280,7 +10322,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	0.9693333333333433
-    finish-duration		0.050
+    finish-duration		1.0193333333333433
     para-1			pax_safety
     para-2			2
     para-3
@@ -10447,7 +10489,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1.0
-    finish-duration 0.050
+    finish-duration 1.050
     para-1          landing_lights
     para-2          2
     para-3          nil
@@ -10544,7 +10586,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration 1.0
-    finish-duration 0.050
+    finish-duration 1.050
     para-1          anti_coll_lights
     para-2          true
     para-3          nil
@@ -10733,7 +10775,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	0.8356666666666612
-    finish-duration		0.050
+    finish-duration		0.8856666666666612
     para-1			landing_lights
     para-2			2
     para-3
@@ -10999,7 +11041,7 @@
     preparation-duration	0.050
     initiation-duration	0.050
     execution-duration	1.2790000000000106
-    finish-duration		0.050
+    finish-duration		1.3290000000000106
     para-1			anti_coll_lights
     para-2			true
     para-3
@@ -11466,7 +11508,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      1.5
-        finish-duration         0.050
+        finish-duration         1.550
         para-1                  wind_dir_input
         para-2                  =value_dir
         para-3
@@ -11498,7 +11540,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      1.5
-        finish-duration         0.050
+        finish-duration         1.550
         para-1                  wind_speed_input
         para-2                  =value_speed
         para-3
@@ -11548,7 +11590,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.85
-        finish-duration         0.050
+        finish-duration         0.900
         para-1                  task_check
         para-2                  impulsion
         para-3
@@ -11855,6 +11897,64 @@
     stage               prepare-preset-altitude
 )
 
+; Simulator testing only: use a hardcoded target when clearance retrieval
+; fails and TARS has no altitude report. This value is not an ATC clearance.
+(p t-e-use-test-altitude-without-clearance
+   =goal>
+    isa                 task
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    phase               perform-task
+    stage               resolve-preset-altitude-from-tars
+    human-role          performer
+    autonomy-role       n-a
+    tars-input          nil
+==>
+   !output! (preset-altitude test-fallback 5000)
+   =goal>
+    vector-target       5000
+    vector-reference    test-fallback
+    stage               prepare-preset-altitude
+)
+(spp t-e-use-test-altitude-without-clearance :u 1000)
+
+(p t-e-preset-altitude-without-autonomy-report
+   =goal>
+    isa                 task
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    phase               perform-task
+    stage               resolve-preset-altitude-from-tars
+    autonomy-role       n-a
+    tars-input          nil
+==>
+   =goal>
+    vector-target       unavailable
+    vector-reference    nil
+    status              preset-altitude-unverified
+    stage               prepare-preset-altitude
+)
+
+; Keep scanning when the same unverified altitude row is still displayed.
+(p t-e-scan-after-unverified-preset-altitude
+   =goal>
+    isa                 task
+    task-object         select-altitude
+    task-value          preset-as-cleared
+    phase               reading-tars-interface
+    stage               4
+    status              preset-altitude-unverified
+   =imaginal>
+    isa                 task
+    task-object         select-altitude
+    task-value          preset-as-cleared
+==>
+   =goal>
+    phase               attend-aoi
+    stage               1
+)
+(spp t-e-scan-after-unverified-preset-altitude :u 1000)
+
 (p t-e-preset-altitude-target-unavailable
     =goal>
     isa                 task
@@ -12007,7 +12107,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration  3.3589999999999804
-    finish-duration     0.050
+    finish-duration     3.4089999999999804
     para-1              alt_sel
     para-2              =target
     para-3
@@ -12131,7 +12231,7 @@
     preparation-duration 0.050
     initiation-duration 0.050
     execution-duration  5.0
-    finish-duration     0.050
+    finish-duration     5.050
     para-1              alt_sel
     para-2              =target
     para-3
@@ -12643,8 +12743,8 @@
         name        agent-set-double
         preparation-duration 0.050
         initiation-duration  0.050
-        execution-duration   2
-        finish-duration      0.050
+        execution-duration   12
+        finish-duration      12.050
         para-1               throttle
         para-2               0.1
         para-3
@@ -12669,7 +12769,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1
-        finish-duration      0.050
+        finish-duration      1.050
         para-1               throttle
         para-2               0.2
         para-3
@@ -12694,7 +12794,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1
-        finish-duration      0.050
+        finish-duration      1.050
         para-1               throttle
         para-2               0.5
         para-3
@@ -12719,7 +12819,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   2
-        finish-duration      0.050
+        finish-duration      2.050
         para-1               throttle
         para-2               1
         para-3
@@ -13085,7 +13185,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.8020000000000115
-        finish-duration         0.050
+        finish-duration         0.8520000000000115
         para-1                  park_brake
         para-2                  impulsion
         para-3
@@ -13232,7 +13332,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  rudder-left-action
         para-3
@@ -13260,7 +13360,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  rudder-right-action
         para-3
@@ -13288,7 +13388,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  rudder-keep-pressure
         para-3
@@ -13681,7 +13781,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.8856666666666607
-        finish-duration         0.050
+        finish-duration         0.9356666666666607
         para-1                  landing_gear
         para-2                  false
         para-3
@@ -13936,7 +14036,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    1.0
-    finish-duration		    0.050
+    finish-duration		    1.050
     para-1			        flight_director
     para-2			        1
     para-3
@@ -14101,7 +14201,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14172,6 +14272,49 @@
     task-value  check-v2
     phase       perform-task
     stage       1
+)
+
+(p t-e-eng-failure-during-takeoff-retract-landing-gear
+   =goal>
+    isa             task
+    task-object     landing-gear
+    task-value      up
+    phase           perform-task
+    stage           2
+   =imaginal>
+    isa             aircraft-component
+    component-name  landing-gear
+    component-status true
+   ?manual>
+    state           free
+==>
+   +manual>
+    isa                     customized-manual-action
+    name                    agent-set-bool
+    preparation-duration    0.050
+    initiation-duration     0.050
+    execution-duration      0.8856666666666607
+    finish-duration         0.9356666666666607
+    para-1                  landing_gear
+    para-2                  false
+   =goal>
+    stage                   gear-retraction-command-pending
+)
+
+(p t-e-eng-failure-during-takeoff-continue-after-gear-command
+   =goal>
+    isa             task
+    task-object     landing-gear
+    task-value      up
+    phase           perform-task
+    stage           gear-retraction-command-pending
+   ?manual>
+    state           free
+==>
+   =goal>
+    task-object     airspeed
+    task-value      check-v2
+    stage           1
 )
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;; END OF LANDING-GEAR  UP ;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -14251,8 +14394,8 @@
     name                        agent-set-bool
     preparation-duration        0.050
     initiation-duration         0.050
-    execution-duration          3
-    finish-duration             0.050
+    execution-duration          8
+    finish-duration             8.050
     para-1                      task_approve
     para-2                      true
     para-3                      nil
@@ -14321,7 +14464,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14382,7 +14525,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.050
-        finish-duration         0.050
+        finish-duration         0.100
         para-1                  dummy_manual_action
         para-2                  adjust-pitch
         para-3
@@ -14435,7 +14578,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      2.1284999999999883
-        finish-duration         0.050
+        finish-duration         2.1784999999999883
         para-1                  task_approve
         para-2                  true
         para-3                  nil
@@ -14625,7 +14768,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.33
-        finish-duration         0.050
+        finish-duration         0.380
         para-1                  right
         para-2                  nil
         para-3                  nil
@@ -14655,7 +14798,7 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.33
-        finish-duration         0.050
+        finish-duration         0.380
         para-1                  left
         para-2                  nil
         para-3                  nil
@@ -14887,7 +15030,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1.426000000000002
-        finish-duration      0.050
+        finish-duration      1.476000000000002
         para-1               speed_mode_toggle
         para-2               nil
         para-3               nil
@@ -14979,7 +15122,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.33
-        finish-duration      0.050
+        finish-duration      0.380
         para-1               nose_up
         para-2               nil
         para-3               nil
@@ -15011,7 +15154,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.33
-        finish-duration      0.050
+        finish-duration      0.380
         para-1               nose_down
         para-2               nil
         para-3               nil
@@ -15336,7 +15479,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1.6015000000000015
-        finish-duration      0.050
+        finish-duration      1.6515000000000015
         para-1               heading_mode_toggle
         para-2               nil
         para-3               nil
@@ -15432,7 +15575,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1.0025000000000048
-        finish-duration      0.050
+        finish-duration      1.0525000000000048
         para-1               heading_sel
         para-2               =value
         para-3               nil
@@ -15466,7 +15609,7 @@
     preparation-duration	0.050
     initiation-duration	    0.050
     execution-duration	    5.0
-    finish-duration		    0.050
+    finish-duration		    5.050
     para-1			        alt_sel
     para-2			        5000 ; assuming cleared altitude is 5000 feet
     para-3                  nil
@@ -15527,7 +15670,7 @@
        preparation-duration 0.050
        initiation-duration  0.050
        execution-duration   0.020
-       finish-duration      0.050
+       finish-duration      0.070
        para-1               heading_sel
        para-2               =value
        para-3               nil
@@ -15561,7 +15704,7 @@
        preparation-duration 0.050
        initiation-duration  0.050
        execution-duration   0.020
-       finish-duration      0.050
+       finish-duration      0.070
        para-1               heading_sel
        para-2               =value
        para-3               nil
@@ -15782,7 +15925,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   1.720000000000013
-        finish-duration      0.050
+        finish-duration      1.770000000000013
         para-1               autopilot
         para-2               impulsion
         para-3               nil
@@ -15809,7 +15952,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.050
+        finish-duration      0.070
         para-1               autopilot_on_off
         para-2               false
         para-3               nil
@@ -15861,7 +16004,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   3
-        finish-duration      0.050
+        finish-duration      3.050
         para-1               task_approve
         para-2               true
         para-3               nil
@@ -15888,7 +16031,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.050
+        finish-duration      0.070
         para-1               autopilot_on_off
         para-2               false
         para-3               nil
@@ -16180,7 +16323,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.050
+        finish-duration      0.070
         para-1               altitude_target
         para-2               5000
         para-3               nil
@@ -16270,7 +16413,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.020
-        finish-duration      0.050
+        finish-duration      0.070
         para-1              altitude_target
         para-2              5000
         para-3              nil
@@ -16361,7 +16504,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.33
-        finish-duration      0.050
+        finish-duration      0.380
         para-1               nose_up
         para-2               impulsion
         para-3               nil
@@ -16519,7 +16662,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.7176666666666544
-        finish-duration      0.050
+        finish-duration      0.7676666666666544
         para-1              flaps
         para-2              0
         para-3              nil
@@ -16768,7 +16911,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   2.002
-        finish-duration      0.050
+        finish-duration      2.052
         para-1              task_approve
         para-2              true
         para-3              nil
@@ -16802,7 +16945,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   3
-        finish-duration      0.050
+        finish-duration      3.050
         para-1              task_approve
         para-2              true
         para-3              nil
@@ -17079,7 +17222,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
-        finish-duration      0.050
+        finish-duration      0.100
         para-1              push_to_talk
         para-2              true
         para-3              nil
@@ -17106,7 +17249,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
-        finish-duration      0.050
+        finish-duration      0.100
         para-1              push_to_talk
         para-2              true
         para-3              nil
@@ -17176,7 +17319,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
-        finish-duration      0.050
+        finish-duration      0.100
         para-1              push_to_talk
         para-2              false
         para-3              nil
@@ -17926,7 +18069,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1              push_to_talk
     para-2              true
     para-3              nil
@@ -18008,7 +18151,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1              push_to_talk
     para-2              true
     para-3              nil
@@ -18250,7 +18393,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.9043333333333312
-    finish-duration      0.050
+    finish-duration      1.9543333333333312
     para-1          l_throttle
     para-2          0
     para-3
@@ -18280,7 +18423,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.9043333333333312
-    finish-duration      0.050
+    finish-duration      1.9543333333333312
     para-1          r_throttle
     para-2          0
     para-3
@@ -18494,7 +18637,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     0.500
-     finish-duration        0.050
+     finish-duration        0.550
      para-1                 dummy_manual_action
      para-2                 point-to-engine-gauges
      para-3
@@ -18566,7 +18709,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     0.500
-     finish-duration        0.050
+     finish-duration        0.550
      para-1                 =value
      para-2                 0.5
      para-3
@@ -18686,7 +18829,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     2
-     finish-duration        0.050
+     finish-duration        2.050
      para-1                 l_throttle
      para-2                 0
      para-3
@@ -18717,7 +18860,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     2
-     finish-duration        0.050
+     finish-duration        2.050
      para-1                 r_throttle
      para-2                 0
      para-3
@@ -18936,7 +19079,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     1
-     finish-duration        0.050
+     finish-duration        1.050
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -18962,7 +19105,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     1
-     finish-duration        0.050
+     finish-duration        1.050
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -20074,7 +20217,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.4780000000000086
-    finish-duration      0.050
+    finish-duration      1.5280000000000086
     para-1          l_fuel_boost
     para-2          1
     para-3          nil
@@ -20103,7 +20246,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.4780000000000086
-    finish-duration      0.050
+    finish-duration      1.5280000000000086
     para-1          r_fuel_boost
     para-2          1
     para-3          nil
@@ -20454,7 +20597,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   1.478
-    finish-duration      0.050
+    finish-duration      1.528
     para-1               =value
     para-2               1
     para-3               nil
@@ -20586,7 +20729,7 @@
      preparation-duration   0.050
      initiation-duration    0.050
      execution-duration     1.376499999999993
-     finish-duration        0.050
+     finish-duration        1.426499999999993
      para-1                 =value
      para-2                 impulsion
      para-3                 nil
@@ -20720,8 +20863,8 @@
     name                 agent-set-int
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.9759999999999991
-    finish-duration      0.050
+    execution-duration   1
+    finish-duration      1.050
     para-1               test_knob
     para-2               1
     para-3               nil
@@ -20848,8 +20991,8 @@
     name                 agent-set-int
     preparation-duration 0.050
     initiation-duration  0.050
-    execution-duration   0.5760000000000218
-    finish-duration      0.050
+    execution-duration   1
+    finish-duration      1.050
     para-1               test_knob
     para-2               0
     para-3               nil
@@ -20970,6 +21113,27 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;; ENGINE FIRE LIGHTS - CHECK BOTH ILLUMINATE ;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+; The timed fire-light check needs a pilot observation when the panel
+; leaves the human role unassigned.
+(p t-e-engine-fire-light-after-30s-unassigned-human-check
+   =goal>
+    isa             task
+    task-object     engine-fire-light
+    task-value      check-on-after-30s
+    phase           perform-task
+    stage           1
+    human-role      n-a
+   !bind! =left (read_input l_engine_fire)
+   !bind! =right (read_input r_engine_fire)
+==>
+   !output! (engine-fire-light-after-30s left =left right =right)
+   =goal>
+    human-role      performer
+    phase           check-task-on-tars
+    stage           1
+)
+(spp t-e-engine-fire-light-after-30s-unassigned-human-check :u 1000)
+
 (p t-e-start-engine-fire-lights-check-both-illuminate-task
     =goal>
     isa             task
@@ -21148,12 +21312,13 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   5
-        finish-duration      0.050
+        finish-duration      5.050
         para-1              task_approve
         para-2              true
         para-3              nil
         para-4              nil
     =goal>
+    panpan-call-state awaiting-transmission
     panpan-readback-check-pending nil
     received-vector-heading     nil
     received-vector-altitude    nil
@@ -21316,7 +21481,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.05
-        finish-duration      0.050
+        finish-duration      0.100
         para-1              push_to_talk
         para-2              false
         para-3              nil
@@ -21542,7 +21707,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1              heading_sel
     para-2              =next
     para-3              nil
@@ -21576,7 +21741,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1              heading_sel
     para-2              =next
     para-3              nil
@@ -21610,7 +21775,7 @@
     preparation-duration 0.050
     initiation-duration  0.050
     execution-duration   0.050
-    finish-duration      0.050
+    finish-duration      0.100
     para-1              heading_sel
     para-2              =next
     para-3              nil
@@ -21714,6 +21879,7 @@
     phase               perform-task
     stage               follow-vectors-altitude
     status              altitude
+    -panpan-manual-selector heading
     =imaginal>
     isa                 clearance
     procedure           panpan-vectors
@@ -21755,7 +21921,7 @@
         preparation-duration 0.050
         initiation-duration  0.050
         execution-duration   0.050
-        finish-duration      0.050
+        finish-duration      0.100
         para-1               alt_sel
         para-2               =next
         para-3               nil
@@ -21806,8 +21972,109 @@
 !bind! =complete (altitude-at-target =current 3000)
 ==>
     =goal>
+    stage               panpan-selector-selected
+)
+
+(p t-e-finish-combined-panpan-vector-selection
+   =goal>
+    isa                 task
+    task-object         atc
+    task-value          announce-panpan-and-request-vector
+    phase               perform-task
+    stage               panpan-selector-selected
+    panpan-manual-selector nil
+==>
+   =goal>
     phase               check-task-on-tars
     stage               1
+)
+
+; The selector row supplies the allocation. Use the clearance that was
+; already decoded, whether the pilot or TARS made the radio call.
+(p t-e-panpan-heading-set-accordingly-human-performer
+   =goal>
+    isa                 task
+    task-object         heading
+    task-value          set-accordingly
+    phase               perform-task
+    stage               1
+    human-role          performer
+    received-vector-heading =heading
+    -received-vector-heading nil
+   ?imaginal>
+    state               free
+==>
+   +imaginal>
+    isa                 clearance
+    procedure           panpan-vectors
+    heading             =heading
+   =goal>
+    task-object         atc
+    task-value          announce-panpan-and-request-vector
+    stage               follow-vectors
+    status              nil
+    panpan-manual-selector heading
+)
+(spp t-e-panpan-heading-set-accordingly-human-performer :u 2000)
+
+(p t-e-panpan-altitude-set-accordingly-human-performer
+   =goal>
+    isa                 task
+    task-object         altitude
+    task-value          set-accordingly
+    phase               perform-task
+    stage               1
+    human-role          performer
+    received-vector-altitude descend-to-3000-feet
+   ?imaginal>
+    state               free
+==>
+   +imaginal>
+    isa                 clearance
+    procedure           panpan-vectors
+    altitude            descend-to-3000-feet
+   =goal>
+    task-object         atc
+    task-value          announce-panpan-and-request-vector
+    stage               follow-vectors-altitude
+    status              altitude
+    panpan-manual-selector altitude
+)
+(spp t-e-panpan-altitude-set-accordingly-human-performer :u 2000)
+
+(p t-e-panpan-human-heading-selected
+   =goal>
+    isa                 task
+    phase               perform-task
+    stage               follow-vectors-altitude
+    panpan-manual-selector heading
+   ?manual>
+    state               free
+==>
+   =goal>
+    stage               panpan-selector-selected
+)
+
+; Restore the actual checklist row before issuing its check.
+(p t-e-panpan-human-selector-task-complete
+   =goal>
+    isa                 task
+    task-object         atc
+    task-value          announce-panpan-and-request-vector
+    phase               perform-task
+    stage               panpan-selector-selected
+    panpan-manual-selector =selector
+    -panpan-manual-selector nil
+   ?manual>
+    state               free
+==>
+   =goal>
+    task-object         =selector
+    task-value          set-accordingly
+    phase               check-task-on-tars
+    stage               1
+    status              nil
+    panpan-manual-selector nil
 )
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;;;;;;;;;;;;;; end of READBACK PANPAN VECTORS ;;;;;;;;;;;;;;;;;;;;;
@@ -22953,6 +23220,60 @@
 )
 (spp t-e-task-was-autochecked-new-value-with-freezing-risk :u 500)
 
+; A panel row we already checked can still be visible after a shortcut.
+; Remember the completed work and let the scan continue until TARS advances.
+(p t-i-shortcut-wait-for-previous-checked-row
+    =goal>
+    isa             task
+    phase           check-task-on-tars
+    stage           4
+    task-object     =performed_object
+    task-value      =performed_value
+    last-task-check-object =checked_object
+    last-task-check-value  =checked_value
+    freezing-risk   =risk
+    human-role      =role
+   ?imaginal>
+    state           free
+   =imaginal>
+    isa             task
+    task-object     =checked_object
+    task-value      =checked_value
+==>
+   +imaginal>
+    isa             task
+    task-object     =performed_object
+    task-value      =performed_value
+    freezing-risk   =risk
+    human-role      =role
+    status          performed
+   =goal>
+    phase           attend-aoi
+    stage           1
+    status          performed
+)
+(spp t-i-shortcut-wait-for-previous-checked-row :u 3000)
+
+; Reconcile the displayed row with the pending completion before dispatching
+; a new task. Keep watching the old row and use the normal check for our row.
+(p t-i-shortcut-reconcile-performed-task
+    =goal>
+    isa             task
+    phase           reading-tars-interface
+    stage           4
+    status          performed
+   ?imaginal>
+    state           free
+   =imaginal>
+    isa             task
+==>
+   =imaginal>
+   =goal>
+    phase           check-task-on-tars
+    stage           4
+)
+(spp t-i-shortcut-reconcile-performed-task :u 3000)
+
 (p t-i-task-was-not-autochecked-no-change
     =goal>
     isa             task
@@ -22975,6 +23296,8 @@
     isa         task
     phase       check-task-on-tars
     stage       5
+    task-object =checked_object
+    task-value  =checked_value
     ?imaginal>
     state       free
     ?visual>
@@ -22992,13 +23315,15 @@
         preparation-duration    0.050
         initiation-duration     0.050
         execution-duration      0.5
-        finish-duration         0.050
+        finish-duration         0.550
         para-1                  task_check
         para-2                  impulsion
         para-3
         para-4
     =goal>
         stage                   6
+        last-task-check-object  =checked_object
+        last-task-check-value   =checked_value
 )
 
 (p t-i-subvocalize-check-task-on-tars
